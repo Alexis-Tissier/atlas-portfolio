@@ -41,6 +41,7 @@ export type DashboardAllocation = {
 };
 
 export type DashboardSnapshot = {
+  reconstructed?: boolean;
   date: string;
   total_value: number;
   invested_capital: number | null;
