@@ -5383,7 +5383,7 @@ function TransactionsPage({
   );
 }
 
-function UsdEurConverter({date,isPrivacyMode,onApply}:{date:string;isPrivacyMode:boolean;onApply:(field:"price"|"amount"|"fees",value:string)=>void}) {
+function UsdEurConverter({date,isPrivacyMode,onApply,trade=true}:{date:string;isPrivacyMode:boolean;trade?:boolean;onApply:(field:"price"|"amount"|"fees",value:string)=>void}) {
   const [usd,setUsd]=useState("");
   const [rate,setRate]=useState("");
   const [reference,setReference]=useState<FxRate|null>(null);
@@ -5413,9 +5413,9 @@ function UsdEurConverter({date,isPrivacyMode,onApply}:{date:string;isPrivacyMode
     {reference?<p className="muted">{reference.source} · taux du {formatDate(reference.date)} · indicatif, hors frais du courtier.</p>:rate?<p className="muted">Taux saisi manuellement.</p>:null}
     {error?<p role="alert" className="form-error">{error}</p>:null}
     <div className="signature-fx-actions">
-      <button type="button" className="secondary-action" disabled={!valid||busy} onClick={()=>onApply("price",formatInputDecimal(eur))}>Utiliser comme cours unitaire</button>
+      {trade?<button type="button" className="secondary-action" disabled={!valid||busy} onClick={()=>onApply("price",formatInputDecimal(eur))}>Utiliser comme cours unitaire</button>:null}
       <button type="button" className="secondary-action" disabled={!valid||busy} onClick={()=>onApply("amount",formatInputDecimal(eur))}>Utiliser comme montant</button>
-      <button type="button" className="secondary-action" disabled={!valid||busy} onClick={()=>onApply("fees",formatInputDecimal(eur))}>Utiliser comme frais</button>
+      {trade?<button type="button" className="secondary-action" disabled={!valid||busy} onClick={()=>onApply("fees",formatInputDecimal(eur))}>Utiliser comme frais</button>:null}
     </div>
   </details>;
 }
@@ -6130,6 +6130,7 @@ function TransactionForm({
               Montant
               <input inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="1000" />
             </label>
+            <UsdEurConverter key="cash-converter" trade={false} date={date} isPrivacyMode={isPrivacyMode} onApply={(_,value)=>setAmount(value)} />
           </>
         )}
 
@@ -6916,12 +6917,12 @@ function MissingAssetCard({
         </label>
 
         <label>
-          Devise
+          Devise de cotation
           <input value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} />
         </label>
 
         <label>
-          Cours actuel (EUR)
+          Cours actuel (EUR, déjà converti)
           <input
             inputMode="decimal"
             value={currentPrice}
