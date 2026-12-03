@@ -1607,7 +1607,6 @@ function DashboardPage({
                 period={chartPeriod}
                 snapshots={snapshots}
               />
-            {historyRecovery}
             ) : (
               <div className="portfolio-chart-empty-state">
                 <strong>Historique insuffisant pour ce périmètre</strong>
@@ -1622,6 +1621,7 @@ function DashboardPage({
                 </small>
               </div>
             )}
+            {historyRecovery}
           </article>
 
           
