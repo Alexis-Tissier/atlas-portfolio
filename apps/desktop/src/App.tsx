@@ -4619,6 +4619,7 @@ function PortfolioChart({
   flows?: DatedCashFlow[];
 }) {
   const [hoverDate, setHoverDate] = useState<number | null>(null);
+  const [showCapital, setShowCapital] = useState(false);
   const now = new Date();
   const today = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0") + "-" + String(now.getDate()).padStart(2, "0");
   const todayMs = Date.parse(today);
@@ -4652,7 +4653,7 @@ function PortfolioChart({
     if (!capitalPoints.length) capitalPoints.push({time:start,value:capital});
     capitalPoints.push({time:todayMs,value:netContributions});
   }
-  const scale = buildNiceChartScale([...data.map(p=>p.value), ...capitalPoints.map(p=>p.value)], { includeZero: false, targetIntervals: 5 });
+  const scale = buildNiceChartScale([...data.map(p=>p.value), ...(showCapital ? capitalPoints.map(p=>p.value) : [])], { includeZero: false, targetIntervals: 5 });
   const w = 1000, h = 300, left = 78, right = 970, top = 18, bottom = 258;
   const x = (time:number) => left + (time-start)/Math.max(todayMs-start,day)*(right-left);
   const y = (value:number) => top + (scale.max-value)/Math.max(scale.max-scale.min, 0.000001)*(bottom-top);
@@ -4675,7 +4676,7 @@ function PortfolioChart({
       {selectedCapital !== null ? <div><small>Apports nets</small><strong>{displayEuro(selectedCapital,isPrivacyMode)}</strong></div> : null}
       {selectedCapital !== null ? <div><small>Gain</small><strong className={selected.value-selectedCapital>=0?"positive":"negative"}>{displayEuro(selected.value-selectedCapital,isPrivacyMode)}</strong></div> : null}
     </div>
-    <div className="atlas-chart-legend"><span><i className="atlas-wealth-key"/> Patrimoine</span>{flows ? <span><i className="atlas-capital-key"/> Apports nets</span>:null}<span><i className="atlas-gap-key"/> Historique manquant</span></div>
+    <div className="atlas-chart-legend"><span><i className="atlas-wealth-key"/> Patrimoine</span>{flows ? <label className="atlas-capital-toggle"><input type="checkbox" checked={showCapital} onChange={event=>setShowCapital(event.target.checked)}/><i className="atlas-capital-key"/> Apports nets</label>:null}<span><i className="atlas-gap-key"/> Historique manquant</span></div>
     <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Évolution du patrimoine selon les dates réelles" onMouseLeave={()=>setHoverDate(null)} onMouseMove={event=>{
       const svg=event.currentTarget;
       const point=svg.createSVGPoint(); point.x=event.clientX; point.y=event.clientY;
@@ -4685,7 +4686,7 @@ function PortfolioChart({
     }}>
       {scale.ticks.map(value=><g key={value}><line className="atlas-chart-grid" x1={left} x2={right} y1={y(value)} y2={y(value)}/><text x={left-12} y={y(value)+4} textAnchor="end">{formatChartAxisEuro(value,isPrivacyMode)}</text></g>)}
       {ticks.map(time=><text key={time} x={x(time)} y={bottom+24} textAnchor="middle">{new Date(time).toLocaleDateString("fr-FR",{month:"short",year:"2-digit",timeZone:"UTC",day:monthTicks.length?undefined:"numeric"})}</text>)}
-      {capitalPoints.length>1 ? <path d={path(capitalPoints)} className="atlas-capital-line"/>:null}
+      {showCapital && capitalPoints.length>1 ? <path d={path(capitalPoints)} className="atlas-capital-line"/>:null}
       {data.slice(1).map((p,i)=><path key={p.time} d={path([data[i],p])} className={p.time-data[i].time>45*day?"atlas-wealth-line atlas-missing-line":"atlas-wealth-line"}/>)}
       {data.map(p=><circle key={p.time} cx={x(p.time)} cy={y(p.value)} r={p.time===todayMs?5:2.4} className="atlas-wealth-dot"><title>{p.date} · {displayEuro(p.value,isPrivacyMode)}</title></circle>)}
       {hoverDate!==null?<g><line x1={x(selected.time)} x2={x(selected.time)} y1={top} y2={bottom} className="atlas-chart-cursor"/><circle cx={x(selected.time)} cy={y(selected.value)} r={5} className="atlas-wealth-dot"/></g>:null}
