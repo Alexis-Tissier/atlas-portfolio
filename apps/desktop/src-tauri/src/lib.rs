@@ -1875,7 +1875,7 @@ fn legacy_fx_snapshot_dates(connection:&Connection, selected:&std::collections::
       FROM transactions t JOIN securities s ON s.id=t.security_id
       WHERE t.account_id IS NOT NULL AND t.date<=?1
         AND EXISTS(SELECT 1 FROM prices p WHERE p.security_id=s.id AND p.currency<>'EUR' AND p.date<=?1)
-        AND NOT EXISTS(SELECT 1 FROM prices p WHERE p.security_id=s.id AND p.source='yahoo_fx' AND p.currency='EUR' AND p.date<=?1)
+        AND NOT EXISTS(SELECT 1 FROM prices p WHERE p.security_id=s.id AND p.source IN ('yahoo_fx','yahoo') AND p.currency='EUR' AND p.date<=?1)
       GROUP BY t.account_id,t.security_id
       HAVING SUM(CASE WHEN t.type='sell' THEN -COALESCE(t.quantity,0) WHEN t.type IN ('buy','opening_position') THEN COALESCE(t.quantity,0) ELSE 0 END)>0.000001").map_err(|e|e.to_string())?;
     for snapshot in snapshots {
@@ -1907,7 +1907,7 @@ fn record_current_snapshots(
 ) -> Result<(), String> {
     let unconverted:bool=connection.query_row("SELECT EXISTS(SELECT 1 FROM positions p JOIN securities s ON s.id=p.security_id
       WHERE p.quantity>0 AND (s.currency='USD' OR EXISTS(SELECT 1 FROM prices q WHERE q.security_id=s.id AND q.currency='USD'))
-      AND NOT EXISTS(SELECT 1 FROM prices q WHERE q.security_id=s.id AND q.currency='EUR' AND q.source='yahoo_fx'
+      AND NOT EXISTS(SELECT 1 FROM prices q WHERE q.security_id=s.id AND q.currency='EUR' AND q.source IN ('yahoo_fx','yahoo','manual')
       AND ABS(q.close_price-p.current_price)<0.000001 AND q.date>=date('now','localtime','-4 days')))",[],|r|r.get(0)).map_err(|e|e.to_string())?;
     if unconverted {return Err("Valorisation non enregistrée : actualisez les cotations USD en EUR".into());}
     let tx = connection.unchecked_transaction()
@@ -3422,7 +3422,7 @@ fn update_open_position_prices() -> Result<PriceUpdateSummary, String> {
                 WHERE EXISTS (
                   SELECT 1
                   FROM positions p
-                  WHERE p.security_id = s.id AND p.currency = 'EUR'
+                  WHERE p.security_id = s.id
                     AND p.quantity > 0
                 )
                 ORDER BY s.name
@@ -5288,5 +5288,32 @@ mod signature_history_tests {
         assert!(!saved.iter().any(|p|p.date=="2025-02-10"));
         c.execute("UPDATE accounts SET cash_balance=50",[]).unwrap();
         assert!(reconstructed_history(&c,&ids).unwrap().is_empty());
+    }
+
+    #[test]
+    fn fx_uses_previous_fixing_only_and_excludes_legacy_raw_quotes() {
+        let rates=std::collections::BTreeMap::from([("2025-01-03".to_string(),0.9),("2025-01-06".to_string(),0.8)]);
+        assert!((historical_fx_rate(&rates,"2025-01-05").unwrap().rate-0.9).abs()<1e-8);
+        assert!(historical_fx_rate(&rates,"2025-01-02").is_none());
+        assert!(historical_fx_rate(&rates,"2025-01-11").is_none());
+        let c=Connection::open_in_memory().unwrap();
+        c.execute_batch(INITIAL_SCHEMA).unwrap();
+        c.execute_batch("
+          INSERT INTO accounts(id,name,type,cash_balance) VALUES('a','Test','cto',0);
+          INSERT INTO securities(id,name,ticker,asset_class,currency) VALUES('s','Test','TEST','Actions','USD');
+          INSERT INTO positions(id,account_id,security_id,quantity,average_price,current_price) VALUES('p','a','s',1,90,90);
+          INSERT INTO transactions(id,date,type,to_account_id,amount) VALUES('d','2025-01-03','deposit','a',90);
+          INSERT INTO transactions(id,date,type,account_id,security_id,quantity,price,amount) VALUES('b','2025-01-03','buy','a','s',1,90,90);
+          INSERT INTO prices(security_id,date,close_price,currency,source) VALUES('s','2025-01-03',100,'USD','yahoo'),('s','2025-01-03',90,'EUR','yahoo_history_fx');
+        ").unwrap();
+        let ids=std::collections::HashSet::from(["a".to_string()]);
+        let mut saved=vec![DashboardSnapshot{date:"2025-01-03".into(),total_value:100.0,invested_capital:Some(90.0),performance_amount:Some(10.0),performance_percent:Some(11.1),reconstructed:false}];
+        fill_missing_history(&c,&ids,&mut saved);
+        assert_eq!(saved[0].total_value,90.0);
+        assert!(saved[0].reconstructed);
+        let price:f64=c.query_row("SELECT price FROM transactions WHERE id='b'",[],|r|r.get(0)).unwrap();
+        assert_eq!(price,90.0);
+        let raw:f64=c.query_row("SELECT close_price FROM prices WHERE currency='USD'",[],|r|r.get(0)).unwrap();
+        assert_eq!(raw,100.0);
     }
 }
