@@ -1,6 +1,8 @@
 import { Fragment, FormEvent, memo, useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import "./App.css";
+import "./Signature.css";
+import { buildTimeWeightedReturn } from "./core/timeWeightedReturn";
 import { buildTrades, chronologicalTransactions, summarizeTrades, tradeKey, tradeResult, tradeReturn, type Trade } from "./core/tradeAnalytics";
 import SectorAllocationCard from "./SectorAllocationCard";
 import { monthlyContribution } from "./mocks/mockPortfolio";
@@ -687,6 +689,8 @@ function App() {
   return (
     <div className={isDarkMode ? "app-shell dark" : "app-shell"}>
       <aside className="sidebar">
+        <div className="signature-brand"><strong>Atlas.</strong><small>PORTFOLIO</small></div>
+        <div className="signature-nav-label">GESTION</div>
         <nav className="nav">
           {nav.map((item) => (
             <button
@@ -726,9 +730,7 @@ function App() {
       <main className="main">
         <header className="topbar">
           <div className="top-left">
-            <button>‹</button>
-            <button>›</button>
-            <strong>Atlas Portfolio</strong>
+            <span>Atlas Portfolio</span><span>/</span><strong>{currentPage}</strong>
           </div>
 
           <div className="top-right">
@@ -4227,6 +4229,7 @@ function PerformancePage({
     snapshots,
     ledger.externalFlows,
   );
+  const twr = buildTimeWeightedReturn([...snapshots, {date: new Date().toLocaleDateString("sv-SE"), total_value:summary.total}], ledger.externalFlows);
   const classPerformanceRows = buildPerformanceBreakdown(
     ledger.positionRows,
     summary.total,
@@ -4255,7 +4258,7 @@ function PerformancePage({
 
       
 
-      <div className="transaction-summary-grid performance-engine-summary">
+      <div className="transaction-summary-grid performance-engine-summary signature-summary">
         <MetricCard
           label="Patrimoine actuel"
           value={displayEuro(summary.total, isPrivacyMode)}
@@ -4272,9 +4275,9 @@ function PerformancePage({
           note={formatSignedPercent(ledger.totalGainPercent)}
         />
         <MetricCard
-          label="Rendement personnel"
-          value={xirrText}
-          note="XIRR annualisé selon les flux"
+          label="Rendement TWR"
+          value={twr.percent===null?"—":formatSignedPercent(twr.percent)}
+          note={twr.estimated?"estimation liée · flux intermédiaires":"lié · convention fin de journée"}
         />
         <MetricCard
           label="Plus-value latente"
@@ -4290,6 +4293,11 @@ function PerformancePage({
           label="Dividendes"
           value={displayEuro(ledger.dividends, isPrivacyMode)}
           note="revenus encaissés"
+        />
+        <MetricCard
+          label="Rendement personnel (XIRR)"
+          value={xirrText}
+          note="annualisé selon les flux"
         />
         <MetricCard
           label="Frais enregistrés"
@@ -4320,12 +4328,6 @@ function PerformancePage({
             flows={ledger.externalFlows}
             isPrivacyMode={isPrivacyMode}
           />
-        </article>
-
-        <article className="card atlas-trade-stats performance-engine-chart">
-          <div className="card-header"><div><h2>Analyse des trades</h2><p className="muted">Statistiques sur les cycles clôturés avec coût connu, hors dividendes.</p></div><strong>{tradeStats.verified} / {tradeStats.closed} analysables</strong></div>
-          <TradeStatistics stats={tradeStats} isPrivacyMode={isPrivacyMode} />
-          {ledger.tradeHistory.issues > 0 ? <p className="performance-engine-warning">{ledger.tradeHistory.issues} anomalie(s) dans l’historique. Les résultats incertains sont exclus des statistiques ; une vente sans coût connu n’est pas assimilée à un bénéfice.</p> : null}
         </article>
 
         <article className="card performance-composition-card">
@@ -4388,20 +4390,16 @@ function PerformancePage({
 
         <article className="card performance-card performance-twr-card">
           <div className="card-header">
-            <div>
-              <h2>Gain sur apports nets</h2>
-              <p className="muted">Gain / apports nets aux dates valorisées. Ce ratio n’est pas un TWR.</p>
-            </div>
-            <strong>{formatSignedPercent(performanceAnalytics.returnPercent)}</strong>
+            <div><h2>Rendement temps-pondéré (TWR)</h2><p className="muted">Performance liée, neutralisant les apports et retraits.</p></div>
+            <strong className={twr.percent===null?"":twr.percent>=0?"positive":"negative"}>{twr.percent===null?"—":formatSignedPercent(twr.percent)}</strong>
           </div>
-
-          <PerformanceMiniChart
-            data={performanceAnalytics.returnSeries}
-            emptyMessage="Il faut plusieurs valorisations pour afficher le gain historique."
-            formatter={formatSignedPercent}
-          />
+          <SignatureReturnChart data={twr.series} />
+          <p className="signature-history-note">{twr.unavailable?"Calcul interrompu : capital nul ou flux incompatibles.":twr.estimated?"Estimation Modified Dietz sur les intervalles sans valorisation à la date des flux.":"Convention de flux en fin de journée ; rendement non annualisé."} {twr.gaps>0?` ${twr.gaps} intervalle(s) de plus de 7 jours sans mesure.`:""} Base 0 % à la première valorisation positive.</p>
         </article>
-
+        <article className="card performance-card">
+          <div className="card-header"><div><h2>Gain sur apports nets</h2><p className="muted">Gain divisé par les apports nets ; distinct du TWR.</p></div><strong>{formatSignedPercent(performanceAnalytics.returnPercent)}</strong></div>
+          <SignatureReturnChart data={performanceAnalytics.returnSeries} />
+        </article>
         <article className="card performance-card performance-flow-card">
           <div className="card-header performance-section-header">
             <div>
@@ -4419,6 +4417,12 @@ function PerformancePage({
             formatter={(value) => formatChartAxisEuro(value, isPrivacyMode)}
             kind="contributions"
           />
+        </article>
+
+        <article className="card atlas-trade-stats performance-engine-chart">
+          <div className="card-header"><div><h2>Analyse des trades</h2><p className="muted">Statistiques sur les cycles clôturés avec coût connu, hors dividendes.</p></div><strong>{tradeStats.verified} / {tradeStats.closed} analysables</strong></div>
+          <TradeStatistics stats={tradeStats} isPrivacyMode={isPrivacyMode} />
+          {ledger.tradeHistory.issues > 0 ? <p className="performance-engine-warning">{ledger.tradeHistory.issues} anomalie(s) dans l’historique. Les résultats incertains sont exclus des statistiques ; une vente sans coût connu n’est pas assimilée à un bénéfice.</p> : null}
         </article>
 
       </div>
@@ -4695,6 +4699,25 @@ function PortfolioChart({
   </div>;
 }
 
+function SignatureReturnChart({data}:{data:PerformanceSeriesPoint[]}) {
+  const [hover,setHover]=useState<number|null>(null);
+  const rows=[...data].filter(p=>Number.isFinite(p.value)&&parsePerformanceDate(p.date)>0).sort((a,b)=>a.date.localeCompare(b.date));
+  if(rows.length<2)return <p className="muted">Historique insuffisant pour calculer ce rendement.</p>;
+  const w=720,h=240,left=65,right=700,top=16,bottom=202;
+  const first=parsePerformanceDate(rows[0].date),last=parsePerformanceDate(rows[rows.length-1].date);
+  const scale=buildNiceChartScale(rows.map(p=>p.value),{includeZero:true,targetIntervals:4});
+  const x=(date:string)=>left+(parsePerformanceDate(date)-first)/Math.max(last-first,86400000)*(right-left);
+  const y=(value:number)=>top+(scale.max-value)/Math.max(scale.max-scale.min,0.000001)*(bottom-top);
+  const selected=hover===null?rows[rows.length-1]:rows.reduce((best,p)=>Math.abs(parsePerformanceDate(p.date)-hover)<Math.abs(parsePerformanceDate(best.date)-hover)?p:best,rows[0]);
+  return <div><svg className="signature-return-chart" viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Historique du rendement en pourcentage" onMouseLeave={()=>setHover(null)} onMouseMove={e=>{const svg=e.currentTarget;const matrix=svg.getScreenCTM();if(!matrix)return;const p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;const px=p.matrixTransform(matrix.inverse()).x;setHover(first+Math.max(0,Math.min(1,(px-left)/(right-left)))*(last-first));}}>
+  {scale.ticks.map(v=><g key={v}><line className="sig-grid" x1={left} x2={right} y1={y(v)} y2={y(v)}/><text x={left-8} y={y(v)+4} textAnchor="end">{formatSignedPercent(v)}</text></g>)}
+  {Array.from({length:5},(_,i)=>{const t=first+(last-first)*i/4;return <text key={i} x={left+(right-left)*i/4} y={bottom+24} textAnchor={i===0?"start":i===4?"end":"middle"}>{new Date(t).toLocaleDateString("fr-FR",{month:"short",year:"2-digit"})}</text>})}
+  {rows.slice(1).map((p,i)=><path key={p.date} className={parsePerformanceDate(p.date)-parsePerformanceDate(rows[i].date)>7*86400000?"sig-line sig-dashed":"sig-line"} d={`M${x(rows[i].date)} ${y(rows[i].value)}L${x(p.date)} ${y(p.value)}`}/>)}
+  <circle className="sig-dot" cx={x(rows[rows.length-1].date)} cy={y(rows[rows.length-1].value)} r="4"/>
+  {hover!==null?<g><line className="sig-grid" x1={x(selected.date)} x2={x(selected.date)} y1={top} y2={bottom}/><circle className="sig-dot" cx={x(selected.date)} cy={y(selected.value)} r="4"/></g>:null}
+  </svg><p className="signature-history-note">{formatDate(selected.date)} · <strong>{formatSignedPercent(selected.value)}</strong> · pointillés : intervalle sans mesure</p></div>;
+}
+
 function TradeStatistics({stats,isPrivacyMode}:{stats:ReturnType<typeof summarizeTrades>;isPrivacyMode:boolean}) {
   const money=(v:number|null)=>v===null?"—":displayEuro(v,isPrivacyMode);
   const pct=(v:number|null)=>v===null?"—":formatSignedPercent(v);
@@ -4774,6 +4797,8 @@ function PositionsPage({
   positionsError: string | null;
   priceUpdateSummary: PriceUpdateSummary | null;
 }) {
+  const [positionTab,setPositionTab] = useState<"open"|"history">("open");
+  const [priceDetails,setPriceDetails] = useState(false);
   const history = useMemo(() => buildTrades(transactions, positions, new Set(accounts.map(account => account.id))), [accounts, transactions, positions]);
   const totalValue = positions.reduce((sum, position) => sum + position.value, 0);
   const totalCost = positions.reduce((sum, position) => sum + position.cost, 0);
@@ -4791,7 +4816,9 @@ function PositionsPage({
         </div>
       </div>
 
-      <div className="transaction-summary-grid positions-summary-grid">
+      <div className="signature-position-tabs" role="tablist" aria-label="Positions"><button type="button" role="tab" aria-selected={positionTab==="open"} onClick={()=>setPositionTab("open")}>Positions ouvertes</button><button type="button" role="tab" aria-selected={positionTab==="history"} onClick={()=>setPositionTab("history")}>Historique des trades</button></div>
+      <div hidden={positionTab!=="open"}>
+      <div className="transaction-summary-grid positions-summary-grid signature-summary">
         <MetricCard label="Valeur positions" value={displayEuro(totalValue, isPrivacyMode)} note="hors cash" />
         <MetricCard label="Prix de revient" value={displayEuro(totalCost, isPrivacyMode)} note="coût estimé" />
         <MetricCard label="Perf. latente" value={displayEuro(totalPerformance, isPrivacyMode)} note={formatSignedPercent(totalCost > 0 ? (totalPerformance / totalCost) * 100 : 0)} />
@@ -4804,12 +4831,12 @@ function PositionsPage({
             <h2>Positions ouvertes</h2>
             <p>Cette page sert à repérer immédiatement un cours aberrant après une mise à jour.</p>
           </div>
-          <span className="status-pill connected">Positions</span>
+          <button className="signature-price-toggle" type="button" aria-expanded={priceDetails} onClick={()=>setPriceDetails(v=>!v)}>{priceDetails?"Masquer les détails des cours":"Détails des cours"}</button>
         </div>
 
         {positionsError ? <p className="error-text">{positionsError}</p> : null}
 
-        <table className="transactions-table positions-table">
+        <div className="signature-table-scroll"><table className="transactions-table positions-table">
           <thead>
             <tr>
               <th>Actif</th>
@@ -4819,10 +4846,10 @@ function PositionsPage({
               <th>Quantité</th>
               <th>PRU</th>
               <th>Cours</th>
-              <th>Source</th>
-              <th>Date prix</th>
-              <th>Symbole testé</th>
-              <th>Erreur prix</th>
+              {priceDetails?<th>Source</th>:null}
+              {priceDetails?<th>Date prix</th>:null}
+              {priceDetails?<th>Symbole testé</th>:null}
+              {priceDetails?<th>Erreur prix</th>:null}
               <th>Valeur</th>
               <th>Perf.</th>
               <th>Alerte</th>
@@ -4838,10 +4865,10 @@ function PositionsPage({
                 <td>{formatQuantity(position.quantity)}</td>
                 <td>{displayEuro(position.average_price, isPrivacyMode)}</td>
                 <td>{displayEuro(position.current_price, isPrivacyMode)}</td>
-                <td>{updatedBySecurityId.get(position.position_id)?.source ?? position.price_source ?? "manual"}</td>
-                <td>{position.price_date ?? "—"}</td>
-                <td>{updatedBySecurityId.get(position.position_id)?.used_symbol ?? errorBySecurityId.get(position.position_id)?.used_symbol ?? position.ticker}</td>
-                <td className="price-error-cell">{errorBySecurityId.get(position.position_id)?.message ?? "—"}</td>
+                {priceDetails?<td>{updatedBySecurityId.get(position.security_id)?.source ?? position.price_source ?? "manual"}</td>:null}
+                {priceDetails?<td>{position.price_date ?? "—"}</td>:null}
+                {priceDetails?<td>{updatedBySecurityId.get(position.security_id)?.used_symbol ?? errorBySecurityId.get(position.security_id)?.used_symbol ?? position.ticker}</td>:null}
+                {priceDetails?<td className="price-error-cell">{errorBySecurityId.get(position.security_id)?.message ?? "—"}</td>:null}
                 <td className="amount-cell">{displayEuro(position.value, isPrivacyMode)}</td>
                 <td className={position.performance_amount >= 0 ? "positive" : "negative"}>
                   {displayEuro(position.performance_amount, isPrivacyMode)} ({formatSignedPercent(position.performance_percent)})
@@ -4850,9 +4877,9 @@ function PositionsPage({
               </tr>
             ))}
           </tbody>
-        </table>
-      </article>
-      <TradeHistory trades={history.trades} issues={history.issues} isPrivacyMode={isPrivacyMode} />
+        </table></div>
+      </article></div>
+      <div hidden={positionTab!=="history"}><TradeHistory trades={history.trades} issues={history.issues} isPrivacyMode={isPrivacyMode} /></div>
     </section>
   );
 }
