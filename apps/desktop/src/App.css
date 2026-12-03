@@ -7643,3 +7643,62 @@ td:first-child { color: #374151; font-weight: 600; }
   white-space: nowrap;
 }
 
+
+/* Atlas: time-accurate wealth history and round-trip trade analysis */
+.atlas-wealth-chart, .atlas-trade-history, .atlas-trade-stats {
+  --atlas-chart-blue: #3775d3;
+  --atlas-chart-capital: #7f8e9f;
+  --atlas-chart-rule: #e7ebf0;
+  --atlas-chart-muted: #687485;
+  --atlas-chart-surface: #f7f9fc;
+}
+.app-shell.dark .atlas-wealth-chart, .app-shell.dark .atlas-trade-history, .app-shell.dark .atlas-trade-stats {
+  --atlas-chart-blue: #8ab5ff;
+  --atlas-chart-capital: #a1aabc;
+  --atlas-chart-rule: #343e4c;
+  --atlas-chart-muted: #a8b3c2;
+  --atlas-chart-surface: #202a38;
+}
+.atlas-wealth-chart { min-width: 0; padding-top: 12px; }
+.atlas-chart-readout { display: flex; flex-wrap: wrap; gap: 20px 36px; align-items: flex-start; margin: 0 0 16px; }
+.atlas-chart-readout > div { display: grid; gap: 5px; }
+.atlas-chart-readout small, .atlas-trade-stat-grid small { font-size: 12px; color: var(--atlas-chart-muted); }
+.atlas-chart-readout strong { font-size: 23px; font-weight: 650; letter-spacing: -.5px; font-variant-numeric: tabular-nums; }
+.atlas-chart-legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 12px; color: var(--atlas-chart-muted); margin: 8px 0; }
+.atlas-chart-legend > span { display: inline-flex; gap: 7px; align-items: center; }
+.atlas-chart-legend i { width: 20px; height: 0; display: inline-block; border-top: 2px solid var(--atlas-chart-blue); }
+.atlas-chart-legend .atlas-capital-key { border-color: var(--atlas-chart-capital); }
+.atlas-chart-legend .atlas-gap-key { border-top-style: dashed; }
+.atlas-wealth-chart svg { width: 100%; height: auto; display: block; overflow: visible; }
+.atlas-wealth-chart svg text { fill: var(--atlas-chart-muted); font: 12px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.atlas-chart-grid { stroke: var(--atlas-chart-rule); stroke-width: 1; }
+.atlas-wealth-line, .atlas-capital-line { fill: none; stroke: var(--atlas-chart-blue); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.atlas-capital-line { stroke: var(--atlas-chart-capital); stroke-width: 1.7; }
+.atlas-missing-line { stroke-dasharray: 4 7; opacity: .6; }
+.atlas-wealth-dot { fill: var(--atlas-chart-blue); }
+.atlas-chart-cursor { stroke: var(--atlas-chart-muted); stroke-width: 1; stroke-dasharray: 3 4; opacity: .65; }
+.atlas-chart-foot { font-size: 12px; line-height: 1.5; margin-top: 12px; }
+.atlas-period-switch { display: inline-flex; flex-wrap: wrap; gap: 3px; border: 1px solid var(--atlas-chart-rule,#e7ebf0); border-radius: 9px; padding: 3px; }
+.atlas-period-switch button, .atlas-trade-controls button, .atlas-trade-group button { color: inherit; background: transparent; border: 0; border-radius: 6px; cursor: pointer; font: inherit; }
+.atlas-period-switch button { font-size: 12px; padding: 6px 12px; white-space: nowrap; }
+.atlas-period-switch button[aria-pressed="true"] { background: #e9f0fc; color: #2459a7; font-weight: 650; }
+.app-shell.dark .atlas-period-switch button[aria-pressed="true"] { background: #294368; color: #b7d1ff; }
+.atlas-trade-stats { padding: 20px; }
+.atlas-trade-stat-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(170px,1fr)); gap: 1px; border: 1px solid var(--atlas-chart-rule); border-radius: 12px; background: var(--atlas-chart-rule); overflow: hidden; margin-top: 16px; }
+.atlas-trade-stat-grid > div { display: grid; gap: 5px; padding: 16px; background: var(--atlas-chart-surface); min-width: 0; }
+.atlas-trade-stat-grid strong { font-size: 21px; font-weight: 650; letter-spacing: -.4px; font-variant-numeric: tabular-nums; }
+.atlas-trade-stat-grid span { font-size: 11px; color: var(--atlas-chart-muted); line-height: 1.35; }
+.atlas-trade-history { padding: 20px; min-width: 0; }
+.atlas-trade-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 16px 0; }
+.atlas-trade-controls input, .atlas-trade-controls select { border: 1px solid var(--atlas-chart-rule); background: var(--atlas-chart-surface); color: inherit; border-radius: 8px; padding: 8px 10px; font: inherit; min-width: 0; }
+.atlas-trade-controls > button { border: 1px solid var(--atlas-chart-rule); padding: 8px 10px; }
+.atlas-trade-table { width: 100%; min-width: 720px; table-layout: auto !important; }
+.atlas-trade-table th, .atlas-trade-table td { width: auto !important; text-align: right; white-space: normal; font-variant-numeric: tabular-nums; }
+.atlas-trade-table th:first-child, .atlas-trade-table td:first-child { text-align: left; }
+.atlas-trade-group button { text-align: left; padding: 5px 0; font-weight: 650; }
+.atlas-trade-table small { display: block; color: var(--atlas-chart-muted); font-weight: 400; font-size: 11px; line-height: 1.45; }
+.atlas-trade-detail { overflow-x: auto; border: 1px solid var(--atlas-chart-rule); border-radius: 8px; background: var(--atlas-chart-surface); padding: 8px; text-align: left; }
+.atlas-trade-detail table { width: 100%; min-width: 800px; border-collapse: collapse; table-layout: auto; }
+.atlas-trade-detail th, .atlas-trade-detail td { padding: 10px 8px; font-size: 12px; border-bottom: 1px solid var(--atlas-chart-rule); }
+.atlas-trade-detail tr:last-child td { border-bottom: none; }
+@media (max-width: 800px) { .atlas-chart-readout strong { font-size: 18px; } .atlas-trade-stat-grid { grid-template-columns: repeat(auto-fit,minmax(130px,1fr)); } }
