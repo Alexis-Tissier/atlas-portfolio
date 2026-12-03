@@ -654,3 +654,6 @@ export async function createOpeningCashAdjustments() {
 }
 export type HistoryBackfillSummary = {assets:number;imported:number;errors:string[]};
 export function backfillPortfolioHistory() {return invoke<HistoryBackfillSummary>("backfill_portfolio_history");}
+
+export type FxRate={date:string;rate:number;source:string};
+export function getUsdEurRate(date:string){return invoke<FxRate>("get_usd_eur_rate",{date});}

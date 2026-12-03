@@ -1010,7 +1010,7 @@ fn fetch_history_from_yahoo_symbol(
     })
 }
 
-fn fetch_latest_price_from_yahoo(symbol: &str) -> Result<f64, String> {
+fn fetch_latest_price_from_yahoo(symbol: &str) -> Result<(f64,String), String> {
     let symbol = symbol.trim();
 
     if symbol.is_empty() {
@@ -1056,13 +1056,14 @@ fn fetch_latest_price_from_yahoo(symbol: &str) -> Result<f64, String> {
         .and_then(|items| items.first())
         .ok_or_else(|| "Yahoo Finance n'a pas renvoyé de résultat exploitable.".to_string())?;
 
+    let currency=result.get("meta").and_then(|v|v.get("currency")).and_then(Value::as_str).ok_or("Devise du cours inconnue")?.to_string();
     if let Some(price) = result
         .get("meta")
         .and_then(|meta| meta.get("regularMarketPrice"))
         .and_then(Value::as_f64)
         .filter(|value| *value > 0.0)
     {
-        return Ok(price);
+        return Ok((price,currency));
     }
 
     let close_values = result
@@ -1079,6 +1080,7 @@ fn fetch_latest_price_from_yahoo(symbol: &str) -> Result<f64, String> {
         .rev()
         .filter_map(Value::as_f64)
         .find(|value| *value > 0.0)
+        .map(|price|(price,currency))
         .ok_or_else(|| "Yahoo Finance n'a pas renvoyé de cours positif.".to_string())
 }
 
@@ -1125,44 +1127,80 @@ fn preferred_storage_symbol(symbol: &str) -> String {
     trimmed.to_string()
 }
 
-fn fetch_latest_price_with_source(symbol: &str) -> Result<PriceQuote, String> {
-    let mut yahoo_errors = Vec::new();
+#[derive(Debug,Clone,Serialize)]
+struct FxRate { date:String, rate:f64, source:String }
 
-    for yahoo_symbol in yahoo_symbol_candidates(symbol) {
-        match fetch_latest_price_from_yahoo(&yahoo_symbol) {
-            Ok(price) => {
-                return Ok(PriceQuote {
-                    price,
-                    source: "yahoo".to_string(),
-                    used_symbol: yahoo_symbol,
-                });
-            }
-            Err(error) => yahoo_errors.push(format!("{yahoo_symbol}: {error}")),
+fn historical_fx_rate(rates:&std::collections::BTreeMap<String,f64>,date:&str) -> Option<FxRate> {
+    let (day,rate)=rates.range(..=date.to_string()).next_back()?;
+    let conn=Connection::open_in_memory().ok()?;
+    let age:f64=conn.query_row("SELECT julianday(?1)-julianday(?2)",params![date,day],|r|r.get(0)).ok()?;
+    if !(0.0..=4.0).contains(&age) || !rate.is_finite() || *rate<=0.0 {return None;}
+    Some(FxRate{date:day.clone(),rate:*rate,source:"Yahoo Finance · USD/EUR".into()})
+}
+
+fn fetch_usd_eur_history() -> Result<std::collections::BTreeMap<String,f64>,String> {
+    let (history,inverse)=match fetch_history_from_yahoo_symbol("USDEUR=X","BACKFILL") {
+        Ok(h) if h.currency=="EUR"=>(h,false),
+        _=>{let h=fetch_history_from_yahoo_symbol("EURUSD=X","BACKFILL")?;
+            if h.currency!="USD" {return Err("Devise du taux USD/EUR inattendue".into());}
+            (h,true)}
+    };
+    let conn=Connection::open_in_memory().map_err(|e|e.to_string())?;
+    let mut rates=std::collections::BTreeMap::new();
+    for p in history.points {
+        if p.close.is_finite() && p.close>0.0 {
+            let date:String=conn.query_row("SELECT date(?1,'unixepoch')",[p.timestamp],|r|r.get(0)).map_err(|e|e.to_string())?;
+            rates.insert(date,if inverse {1.0/p.close} else {p.close});
         }
     }
+    Ok(rates)
+}
 
-    let alpha_result = fetch_latest_price_from_alpha_vantage(symbol);
-
-    if let Ok(price) = alpha_result {
-        return Ok(PriceQuote {
-            price,
-            source: "alpha_vantage".to_string(),
-            used_symbol: symbol.trim().to_string(),
-        });
+fn current_usd_eur_rate() -> Result<f64,String> {
+    if let Ok((rate,currency))=fetch_latest_price_from_yahoo("USDEUR=X") {
+        if currency=="EUR" && rate.is_finite() && rate>0.0 {return Ok(rate);}
     }
+    if let Ok((rate,currency))=fetch_latest_price_from_yahoo("EURUSD=X") {
+        if currency=="USD" && rate.is_finite() && rate>0.0 {return Ok(1.0/rate);}
+    }
+    let rates=fetch_usd_eur_history()?;
+    let c=Connection::open_in_memory().map_err(|e|e.to_string())?;
+    let today:String=c.query_row("SELECT date('now','localtime')",[],|r|r.get(0)).map_err(|e|e.to_string())?;
+    historical_fx_rate(&rates,&today).map(|fx|fx.rate).ok_or_else(||"Taux USD/EUR récent indisponible".into())
+}
 
-    let alpha_error = alpha_result
-        .err()
-        .unwrap_or_else(|| "Erreur Alpha Vantage inconnue".to_string());
-    let yahoo_error = if yahoo_errors.is_empty() {
-        "Erreur Yahoo inconnue".to_string()
-    } else {
-        yahoo_errors.join(" | ")
-    };
+#[tauri::command]
+async fn get_usd_eur_rate(date:String) -> Result<FxRate,String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let c=Connection::open_in_memory().map_err(|e|e.to_string())?;
+        let today:String=c.query_row("SELECT date('now','localtime')",[],|r|r.get(0)).map_err(|e|e.to_string())?;
+        let valid:bool=c.query_row("SELECT COALESCE(date(?1)=?1 AND date(?1)<=?2,0)",params![&date,&today],|r|r.get(0)).map_err(|e|e.to_string())?;
+        if !valid {return Err("Date de conversion invalide ou future".into());}
+        let rates=fetch_usd_eur_history()?;
+        historical_fx_rate(&rates,&date).ok_or_else(||"Taux historique USD/EUR indisponible pour cette date".into())
+    }).await.map_err(|e|e.to_string())?
+}
 
-    Err(format!(
-        "Yahoo Finance indisponible ({yahoo_error}) puis Alpha Vantage indisponible ({alpha_error})"
-    ))
+fn fetch_latest_price_with_source(symbol: &str, fx:&mut Option<f64>) -> Result<PriceQuote, String> {
+    let mut errors=Vec::new();
+    for yahoo_symbol in yahoo_symbol_candidates(symbol) {
+        match fetch_latest_price_from_yahoo(&yahoo_symbol) {
+            Ok((price,currency)) => {
+                let (price,source)=match currency.as_str() {
+                    "EUR"=>(price,"yahoo"),
+                    "USD"=>{
+                        let rate=match *fx {Some(r)=>r,None=>{let r=current_usd_eur_rate()?;*fx=Some(r);r}};
+                        (price*rate,"yahoo_fx")
+                    },
+                    _=>return Err(format!("Devise de cotation non prise en charge : {currency}")),
+                };
+                if price.is_finite() && price>0.0 {return Ok(PriceQuote{price,source:source.into(),used_symbol:yahoo_symbol});}
+            }
+            Err(error)=>errors.push(format!("{yahoo_symbol}: {error}")),
+        }
+    }
+    // A provider without confirmed quote currency cannot safely value an EUR ledger.
+    Err(format!("Cours et devise Yahoo indisponibles : {}",errors.join(" | ")))
 }
 
 fn is_suspicious_price_jump(old_price: f64, new_price: f64) -> bool {
@@ -1262,14 +1300,14 @@ fn read_security_by_id(connection: &Connection, security_id: &str) -> Result<DbS
                 (
                   SELECT p.close_price
                   FROM prices p
-                  WHERE p.security_id = s.id
+                  WHERE p.security_id = s.id AND p.currency = 'EUR'
                   ORDER BY p.date DESC, p.created_at DESC
                   LIMIT 1
                 ),
                 (
                   SELECT pos.current_price
                   FROM positions pos
-                  WHERE pos.security_id = s.id
+                  WHERE pos.security_id = s.id AND s.currency = 'EUR'
                   ORDER BY pos.updated_at DESC
                   LIMIT 1
                 ),
@@ -1395,14 +1433,14 @@ fn read_raw_positions(connection: &Connection) -> Result<Vec<RawPosition>, Strin
               (
                 SELECT ph.source
                 FROM prices ph
-                WHERE ph.security_id = s.id
+                WHERE ph.security_id = s.id AND ph.currency = 'EUR'
                 ORDER BY ph.date DESC, ph.created_at DESC
                 LIMIT 1
               ) AS price_source,
               (
                 SELECT ph.date
                 FROM prices ph
-                WHERE ph.security_id = s.id
+                WHERE ph.security_id = s.id AND ph.currency = 'EUR'
                 ORDER BY ph.date DESC, ph.created_at DESC
                 LIMIT 1
               ) AS price_date
@@ -1807,7 +1845,7 @@ fn reconstructed_history(
     valued AS (
       SELECT h.date,h.account_id,h.qty,
         (SELECT p.close_price FROM prices p WHERE p.security_id=h.security_id AND p.date<=h.date
-          AND p.date>=date(h.date,'-4 days') AND p.close_price>0
+          AND p.date>=date(h.date,'-4 days') AND p.close_price>0 AND p.currency='EUR'
           ORDER BY p.date DESC,p.created_at DESC,p.id DESC LIMIT 1) AS quote
       FROM holdings h WHERE ABS(h.qty)>0.000001
     ),
@@ -1842,7 +1880,27 @@ fn reconstructed_history(
     }).collect())
 }
 
+fn legacy_fx_snapshot_dates(connection:&Connection, selected:&std::collections::HashSet<String>, snapshots:&[DashboardSnapshot]) -> Result<std::collections::HashSet<String>,String> {
+    let mut affected=std::collections::HashSet::new();
+    let mut stmt=connection.prepare("SELECT DISTINCT t.account_id
+      FROM transactions t JOIN securities s ON s.id=t.security_id
+      WHERE t.account_id IS NOT NULL AND t.date<=?1
+        AND EXISTS(SELECT 1 FROM prices p WHERE p.security_id=s.id AND p.currency<>'EUR' AND p.date<=?1)
+        AND NOT EXISTS(SELECT 1 FROM prices p WHERE p.security_id=s.id AND p.source IN ('yahoo_fx','yahoo') AND p.currency='EUR' AND p.date<=?1)
+      GROUP BY t.account_id,t.security_id
+      HAVING SUM(CASE WHEN t.type='sell' THEN -COALESCE(t.quantity,0) WHEN t.type IN ('buy','opening_position') THEN COALESCE(t.quantity,0) ELSE 0 END)>0.000001").map_err(|e|e.to_string())?;
+    for snapshot in snapshots {
+        let ids=stmt.query_map([&snapshot.date],|r|r.get::<_,String>(0)).map_err(|e|e.to_string())?;
+        for id in ids {if selected.contains(&id.map_err(|e|e.to_string())?) {affected.insert(snapshot.date.clone());break;}}
+    }
+    Ok(affected)
+}
+
 fn fill_missing_history(connection:&Connection, selected:&std::collections::HashSet<String>, snapshots:&mut Vec<DashboardSnapshot>) {
+    // Old snapshots may contain dollar quotes added as euros. Do not retain them
+    // when an affected security was held; reconstruct from EUR quotes instead.
+    let suspicious_dates=legacy_fx_snapshot_dates(connection,selected,snapshots).unwrap_or_default();
+    snapshots.retain(|p|!suspicious_dates.contains(&p.date));
     match reconstructed_history(connection,selected) {
         Ok(history) => {
             let existing=snapshots.iter().map(|p|p.date.clone()).collect::<std::collections::HashSet<_>>();
@@ -1858,6 +1916,11 @@ fn record_current_snapshots(
     accounts: &[DbAccount],
     positions: &[RawPosition],
 ) -> Result<(), String> {
+    let unconverted:bool=connection.query_row("SELECT EXISTS(SELECT 1 FROM positions p JOIN securities s ON s.id=p.security_id
+      WHERE p.quantity>0 AND (s.currency='USD' OR EXISTS(SELECT 1 FROM prices q WHERE q.security_id=s.id AND q.currency='USD'))
+      AND NOT EXISTS(SELECT 1 FROM prices q WHERE q.security_id=s.id AND q.currency='EUR' AND q.source IN ('yahoo_fx','yahoo','manual')
+      AND ABS(q.close_price-p.current_price)<0.000001 AND q.date>=date('now','localtime','-4 days')))",[],|r|r.get(0)).map_err(|e|e.to_string())?;
+    if unconverted {return Err("Valorisation non enregistrée : actualisez les cotations USD en EUR".into());}
     let tx = connection.unchecked_transaction()
         .map_err(|error| format!("Erreur ouverture snapshot : {error}"))?;
     let date: String = tx.query_row("SELECT date('now', 'localtime')", [], |row| row.get(0))
@@ -2652,14 +2715,14 @@ fn get_securities() -> Result<Vec<DbSecurity>, String> {
                 (
                   SELECT p.close_price
                   FROM prices p
-                  WHERE p.security_id = s.id
+                  WHERE p.security_id = s.id AND p.currency = 'EUR'
                   ORDER BY p.date DESC, p.created_at DESC
                   LIMIT 1
                 ),
                 (
                   SELECT pos.current_price
                   FROM positions pos
-                  WHERE pos.security_id = s.id
+                  WHERE pos.security_id = s.id AND s.currency = 'EUR'
                   ORDER BY pos.updated_at DESC
                   LIMIT 1
                 ),
@@ -2860,7 +2923,7 @@ fn create_security(input: NewSecurityInput) -> Result<DbSecurity, String> {
                 )
                 VALUES (?1, date('now'), ?2, ?3, 'manual')
                 ",
-                params![id, input.current_price, currency],
+                params![id, input.current_price, "EUR"],
             )
             .map_err(|error| format!("Erreur création cours initial : {error}"))?;
     }
@@ -2914,7 +2977,7 @@ fn get_positions_page() -> Result<Vec<PositionPageRow>, String> {
             LEFT JOIN prices lp ON lp.id = (
               SELECT p2.id
               FROM prices p2
-              WHERE p2.security_id = s.id
+              WHERE p2.security_id = s.id AND p2.currency = 'EUR'
               ORDER BY p2.date DESC, p2.created_at DESC
               LIMIT 1
             )
@@ -3110,7 +3173,7 @@ fn lookup_online_asset_quote(symbol: String) -> Result<OnlineAssetQuote, String>
         return Err("Tape au moins 2 caractères pour chercher un cours.".to_string());
     }
 
-    let quote = fetch_latest_price_with_source(&symbol)?;
+    let quote = fetch_latest_price_with_source(&symbol,&mut None)?;
 
     Ok(OnlineAssetQuote {
         symbol,
@@ -3171,13 +3234,22 @@ fn backfill_history() -> Result<HistoryBackfillSummary,String> {
     };
     let today:String=connection.query_row("SELECT date('now','localtime')",[],|r|r.get(0)).map_err(|e|e.to_string())?;
     let mut summary=HistoryBackfillSummary{assets:0,imported:0,errors:Vec::new()};
-    for (id,name,ticker,currency,start) in securities {
+    let mut fx_history=None;
+    for (id,name,ticker,_currency,start) in securities {
         let result=lookup_online_asset_history(ticker.clone(),"BACKFILL".into());
         let history=match result {Ok(h)=>h,Err(e)=>{summary.errors.push(format!("{name} : {e}"));continue;}};
-        if !history.currency.eq_ignore_ascii_case(&currency) || !currency.eq_ignore_ascii_case("EUR") {
-            summary.errors.push(format!("{name} : devise non compatible avec la valorisation EUR ({} / {currency})",history.currency));
+        let usd=history.currency=="USD";
+        if !usd && history.currency!="EUR" {
+            summary.errors.push(format!("{name} : devise non prise en charge ({})",history.currency));
             continue;
         }
+        if usd && fx_history.is_none() {
+            match fetch_usd_eur_history() {
+                Ok(rates)=>fx_history=Some(rates),
+                Err(e)=>{summary.errors.push(format!("{name} : taux USD/EUR indisponibles : {e}"));continue;}
+            }
+        }
+        let mut missing_fx=0usize;
         let start_timestamp:i64=connection.query_row("SELECT COALESCE(CAST(strftime('%s', ?1) AS INTEGER),0)",[&start],|r|r.get(0)).map_err(|e|e.to_string())?;
         if history.invalid_splits {
             summary.errors.push(format!("{name} : données de division d’action incomplètes"));
@@ -3212,14 +3284,16 @@ fn backfill_history() -> Result<HistoryBackfillSummary,String> {
             let date:Option<String>=tx.query_row("SELECT date(?1,'unixepoch')",[point.timestamp],|r|r.get(0)).map_err(|e|e.to_string())?;
             let Some(date)=date else {continue;};
             if date<start || date>=today || unsafe_before.is_some_and(|event|point.timestamp<event) {continue;}
-            let nominal_close=point.close*safe_splits.iter().filter(|(event,_)|point.timestamp<*event).map(|(_,ratio)|*ratio).product::<f64>();
+            let rate=if usd {match fx_history.as_ref().and_then(|r|historical_fx_rate(r,&date)) {Some(fx)=>fx.rate,None=>{missing_fx+=1;continue;}}} else {1.0};
+            let nominal_close=point.close*rate*safe_splits.iter().filter(|(event,_)|point.timestamp<*event).map(|(_,ratio)|*ratio).product::<f64>();
             if !nominal_close.is_finite() || nominal_close<=0.0 {continue;}
             count+=tx.execute("INSERT INTO prices(security_id,date,close_price,currency,source)
-                SELECT ?1,?2,?3,?4,'yahoo_history'
-                WHERE NOT EXISTS(SELECT 1 FROM prices WHERE security_id=?1 AND date=?2 AND close_price>0)
-                ON CONFLICT(security_id,date,source) DO NOTHING",params![&id,&date,nominal_close,&currency]).map_err(|e|e.to_string())?;
+                SELECT ?1,?2,?3,'EUR',?4
+                WHERE NOT EXISTS(SELECT 1 FROM prices WHERE security_id=?1 AND date=?2 AND close_price>0 AND currency='EUR')
+                ON CONFLICT(security_id,date,source) DO NOTHING",params![&id,&date,nominal_close,if usd {"yahoo_history_fx"} else {"yahoo_history"}]).map_err(|e|e.to_string())?;
         }
         tx.commit().map_err(|e|e.to_string())?;
+        if missing_fx>0 {summary.errors.push(format!("{name} : {missing_fx} dates sans taux USD/EUR suffisamment récent"));}
         summary.assets+=1;
         summary.imported+=count;
     }
@@ -3250,7 +3324,7 @@ fn create_security_from_online_result(input: NewOnlineSecurity) -> Result<DbSecu
         return Err("Classe d'actif invalide.".to_string());
     }
 
-    let latest_quote = fetch_latest_price_with_source(&symbol)?;
+    let latest_quote = fetch_latest_price_with_source(&symbol,&mut None)?;
     let latest_price = latest_quote.price;
 
     let mut connection = open_database()?;
@@ -3301,7 +3375,7 @@ fn create_security_from_online_result(input: NewOnlineSecurity) -> Result<DbSecu
               close_price = excluded.close_price,
               currency = excluded.currency
             ",
-            params![security_id, latest_price, currency, latest_quote.source],
+            params![security_id, latest_price, "EUR", latest_quote.source],
         )
         .map_err(|error| format!("Erreur enregistrement du cours : {error}"))?;
 
@@ -3342,14 +3416,14 @@ fn update_open_position_prices() -> Result<PriceUpdateSummary, String> {
                     (
                       SELECT p.close_price
                       FROM prices p
-                      WHERE p.security_id = s.id
+                      WHERE p.security_id = s.id AND p.currency = 'EUR'
                       ORDER BY p.date DESC, p.created_at DESC
                       LIMIT 1
                     ),
                     (
                       SELECT pos.current_price
                       FROM positions pos
-                      WHERE pos.security_id = s.id
+                      WHERE pos.security_id = s.id AND s.currency = 'EUR'
                       ORDER BY pos.updated_at DESC
                       LIMIT 1
                     ),
@@ -3393,6 +3467,7 @@ fn update_open_position_prices() -> Result<PriceUpdateSummary, String> {
     let mut updated = Vec::new();
     let mut errors = Vec::new();
     let mut skipped_count = 0usize;
+    let mut fx_rate=None;
 
     for security in securities {
         if security.ticker.trim().is_empty() {
@@ -3420,7 +3495,7 @@ fn update_open_position_prices() -> Result<PriceUpdateSummary, String> {
             continue;
         }
 
-        match fetch_latest_price_with_source(&security.ticker) {
+        match fetch_latest_price_with_source(&security.ticker,&mut fx_rate) {
             Ok(PriceQuote {
                 price: new_price,
                 source,
@@ -3463,7 +3538,7 @@ fn update_open_position_prices() -> Result<PriceUpdateSummary, String> {
                     .execute(
                         "
                         INSERT INTO prices (security_id, date, close_price, currency, source)
-                        SELECT ?1, date('now'), ?2, currency, ?3
+                        SELECT ?1, date('now','localtime'), ?2, 'EUR', ?3
                         FROM securities
                         WHERE id = ?1
                         ON CONFLICT(security_id, date, source) DO UPDATE SET
@@ -3641,7 +3716,7 @@ fn latest_price_for_security(
             "
             SELECT close_price
             FROM prices
-            WHERE security_id = ?1
+            WHERE security_id = ?1 AND currency = 'EUR'
             ORDER BY date DESC, created_at DESC
             LIMIT 1
             ",
@@ -5179,6 +5254,7 @@ pub fn run() {
             get_positions_page,
             update_open_position_prices,
             backfill_portfolio_history,
+            get_usd_eur_rate,
             create_security,
             search_online_assets,
             lookup_online_asset_history,
@@ -5223,5 +5299,32 @@ mod signature_history_tests {
         assert!(!saved.iter().any(|p|p.date=="2025-02-10"));
         c.execute("UPDATE accounts SET cash_balance=50",[]).unwrap();
         assert!(reconstructed_history(&c,&ids).unwrap().is_empty());
+    }
+
+    #[test]
+    fn fx_uses_previous_fixing_only_and_excludes_legacy_raw_quotes() {
+        let rates=std::collections::BTreeMap::from([("2025-01-03".to_string(),0.9),("2025-01-06".to_string(),0.8)]);
+        assert!((historical_fx_rate(&rates,"2025-01-05").unwrap().rate-0.9).abs()<1e-8);
+        assert!(historical_fx_rate(&rates,"2025-01-02").is_none());
+        assert!(historical_fx_rate(&rates,"2025-01-11").is_none());
+        let c=Connection::open_in_memory().unwrap();
+        c.execute_batch(INITIAL_SCHEMA).unwrap();
+        c.execute_batch("
+          INSERT INTO accounts(id,name,type,cash_balance) VALUES('a','Test','cto',0);
+          INSERT INTO securities(id,name,ticker,asset_class,currency) VALUES('s','Test','TEST','Actions','USD');
+          INSERT INTO positions(id,account_id,security_id,quantity,average_price,current_price) VALUES('p','a','s',1,90,90);
+          INSERT INTO transactions(id,date,type,to_account_id,amount) VALUES('d','2025-01-03','deposit','a',90);
+          INSERT INTO transactions(id,date,type,account_id,security_id,quantity,price,amount) VALUES('b','2025-01-03','buy','a','s',1,90,90);
+          INSERT INTO prices(security_id,date,close_price,currency,source) VALUES('s','2025-01-03',100,'USD','yahoo'),('s','2025-01-03',90,'EUR','yahoo_history_fx');
+        ").unwrap();
+        let ids=std::collections::HashSet::from(["a".to_string()]);
+        let mut saved=vec![DashboardSnapshot{date:"2025-01-03".into(),total_value:100.0,invested_capital:Some(90.0),performance_amount:Some(10.0),performance_percent:Some(11.1),reconstructed:false}];
+        fill_missing_history(&c,&ids,&mut saved);
+        assert_eq!(saved[0].total_value,90.0);
+        assert!(saved[0].reconstructed);
+        let price:f64=c.query_row("SELECT price FROM transactions WHERE id='b'",[],|r|r.get(0)).unwrap();
+        assert_eq!(price,90.0);
+        let raw:f64=c.query_row("SELECT close_price FROM prices WHERE currency='USD'",[],|r|r.get(0)).unwrap();
+        assert_eq!(raw,100.0);
     }
 }
