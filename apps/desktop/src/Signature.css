@@ -98,3 +98,7 @@ body { min-width:1100px!important; }
 .app-shell .signature-return-chart .sig-dot { fill:var(--sig-blue); }
 .signature-history-note { color:var(--sig-sub); font-size:11px; margin:8px 0 0; line-height:1.5; }
 @media(max-width:1250px) { .app-shell .page { padding:26px 24px 36px!important; } .app-shell .topbar { padding:0 24px!important; } .app-shell .signature-summary { grid-template-columns:repeat(4,minmax(0,1fr))!important; } .app-shell .signature-summary .metric-card { padding:15px 12px!important; } .app-shell .metric-card strong { font-size:22px!important; } }
+
+.app-shell .signature-wealth-fill { fill:var(--sig-blue); opacity:.075; }
+.app-shell .atlas-wealth-chart .signature-reconstructed-line { opacity:.78; }
+.app-shell .atlas-chart-legend .signature-reconstructed-key { border-color:var(--sig-blue); opacity:.55; }
