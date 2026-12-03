@@ -146,7 +146,9 @@ struct OnlineAssetHistory {
     current_price: f64,
     points: Vec<OnlineAssetHistoryPoint>,
     #[serde(skip)]
-    splits: Vec<i64>,
+    splits: Vec<(i64,f64)>,
+    #[serde(skip)]
+    invalid_splits: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -997,7 +999,14 @@ fn fetch_history_from_yahoo_symbol(
         used_symbol: symbol.to_string(),
         current_price,
         points,
-        splits: result.get("events").and_then(|v|v.get("splits")).and_then(Value::as_object).map(|events|events.values().filter_map(|v|v.get("date").and_then(Value::as_i64)).collect()).unwrap_or_default(),
+        splits: result.get("events").and_then(|v|v.get("splits")).and_then(Value::as_object).map(|events|events.values().filter_map(|v| {
+            let time=v.get("date")?.as_i64()?;
+            let numerator=v.get("numerator")?.as_f64()?;
+            let denominator=v.get("denominator")?.as_f64()?;
+            if numerator<=0.0 || denominator<=0.0 {return None;}
+            Some((time,numerator/denominator))
+        }).collect()).unwrap_or_default(),
+        invalid_splits: result.get("events").and_then(|v|v.get("splits")).and_then(Value::as_object).map(|events|events.values().any(|v|v.get("date").and_then(Value::as_i64).is_none() || v.get("numerator").and_then(Value::as_f64).unwrap_or(0.0)<=0.0 || v.get("denominator").and_then(Value::as_f64).unwrap_or(0.0)<=0.0)).unwrap_or(false),
     })
 }
 
@@ -3148,8 +3157,8 @@ struct HistoryBackfillSummary {
 }
 
 // Only add past quotes, never replace local observations or current prices.
-// Yahoo's historical close is split-adjusted: skip affected assets until
-// their quantity history has been explicitly reconciled for corporate actions.
+// Yahoo historical closes are split-adjusted. Restore pre-event nominal prices
+// only when the ledger can safely value the original number of shares.
 fn backfill_history() -> Result<HistoryBackfillSummary,String> {
     let connection=open_database()?;
     let securities = {
@@ -3170,9 +3179,31 @@ fn backfill_history() -> Result<HistoryBackfillSummary,String> {
             continue;
         }
         let start_timestamp:i64=connection.query_row("SELECT COALESCE(CAST(strftime('%s', ?1) AS INTEGER),0)",[&start],|r|r.get(0)).map_err(|e|e.to_string())?;
-        if history.splits.iter().any(|&date|date>=start_timestamp) {
-            summary.errors.push(format!("{name} : division d’action détectée ; historique à vérifier"));
+        if history.invalid_splits {
+            summary.errors.push(format!("{name} : données de division d’action incomplètes"));
             continue;
+        }
+        let mut safe_splits=Vec::<(i64,f64)>::new();
+        let mut unsafe_before:Option<i64>=None;
+        for &(timestamp,ratio) in &history.splits {
+            if timestamp<start_timestamp {continue;}
+            let split_date:String=connection.query_row("SELECT date(?1,'unixepoch')",[timestamp],|r|r.get(0)).map_err(|e|e.to_string())?;
+            // A small bonus allocation cannot change the whole-share balance
+            // when entitlement is less than one share. Ordinary splits and
+            // material entitlements require explicit quantity reconciliation.
+            let quantities={
+                let mut stmt=connection.prepare("SELECT COALESCE(SUM(CASE WHEN type='sell' THEN -quantity ELSE quantity END),0)
+                    FROM transactions WHERE security_id=?1 AND date<?2 AND type IN ('buy','sell','opening_position')
+                    GROUP BY account_id").map_err(|e|e.to_string())?;
+                let rows=stmt.query_map(params![&id,&split_date],|r|r.get::<_,f64>(0)).map_err(|e|e.to_string())?;
+                rows.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())?
+            };
+            let safe=quantities.iter().all(|q|q.abs()<1e-8 || (ratio>1.0 && ratio<2.0 && *q>=0.0 && (*q-q.round()).abs()<1e-8 && *q*(ratio-1.0)<1.0-1e-8));
+            if safe {safe_splits.push((timestamp,ratio));}
+            else {unsafe_before=Some(unsafe_before.map_or(timestamp,|old|old.max(timestamp)));}
+        }
+        if unsafe_before.is_some() {
+            summary.errors.push(format!("{name} : historique antérieur à une division non réconciliée ignoré ; cours ultérieurs récupérés"));
         }
         let tx=connection.unchecked_transaction().map_err(|e|e.to_string())?;
         let mut count=0usize;
@@ -3180,11 +3211,13 @@ fn backfill_history() -> Result<HistoryBackfillSummary,String> {
             if !point.close.is_finite() || point.close<=0.0 { continue; }
             let date:Option<String>=tx.query_row("SELECT date(?1,'unixepoch')",[point.timestamp],|r|r.get(0)).map_err(|e|e.to_string())?;
             let Some(date)=date else {continue;};
-            if date<start || date>=today {continue;}
+            if date<start || date>=today || unsafe_before.is_some_and(|event|point.timestamp<event) {continue;}
+            let nominal_close=point.close*safe_splits.iter().filter(|(event,_)|point.timestamp<*event).map(|(_,ratio)|*ratio).product::<f64>();
+            if !nominal_close.is_finite() || nominal_close<=0.0 {continue;}
             count+=tx.execute("INSERT INTO prices(security_id,date,close_price,currency,source)
                 SELECT ?1,?2,?3,?4,'yahoo_history'
                 WHERE NOT EXISTS(SELECT 1 FROM prices WHERE security_id=?1 AND date=?2 AND close_price>0)
-                ON CONFLICT(security_id,date,source) DO NOTHING",params![&id,&date,point.close,&currency]).map_err(|e|e.to_string())?;
+                ON CONFLICT(security_id,date,source) DO NOTHING",params![&id,&date,nominal_close,&currency]).map_err(|e|e.to_string())?;
         }
         tx.commit().map_err(|e|e.to_string())?;
         summary.assets+=1;
