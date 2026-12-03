@@ -2025,8 +2025,8 @@ type PerformanceSeriesPoint = {
 };
 
 type PerformanceAnalytics = {
-  twrPercent: number;
-  twrSeries: PerformanceSeriesPoint[];
+  returnPercent: number;
+  returnSeries: PerformanceSeriesPoint[];
   externalFlowSeries: PerformanceSeriesPoint[];
 };
 
@@ -2100,7 +2100,7 @@ function buildPerformanceAnalytics(
       : 0,
   );
 
-  const twrSeries = [...performanceByDate.entries()]
+  const returnSeries = [...performanceByDate.entries()]
     .map(([pointDate, value]) => ({
       date: pointDate,
       value,
@@ -2131,10 +2131,10 @@ function buildPerformanceAnalytics(
   }
 
   return {
-    twrPercent: Number.isFinite(summary.performance_percent)
+    returnPercent: Number.isFinite(summary.performance_percent)
       ? summary.performance_percent
       : 0,
-    twrSeries,
+    returnSeries,
     externalFlowSeries,
   };
 }
@@ -2392,12 +2392,13 @@ function PerformanceMiniChart({
       : 0;
   const drawableWidth = chartWidth - horizontalInset * 2;
 
+  const firstTime = parsePerformanceDate(chartData[0].date);
+  const lastTime = parsePerformanceDate(chartData[chartData.length - 1].date);
   const points = chartData.map((point, index) => {
-    const x =
-      chartData.length === 1
-        ? chartWidth / 2
-        : horizontalInset
-          + (index / (chartData.length - 1)) * drawableWidth;
+    const ratio = kind === "line" && lastTime > firstTime
+      ? (parsePerformanceDate(point.date) - firstTime) / (lastTime - firstTime)
+      : index / Math.max(chartData.length - 1, 1);
+    const x = horizontalInset + ratio * drawableWidth;
 
     return {
       x,
@@ -2406,10 +2407,10 @@ function PerformanceMiniChart({
   });
 
   const linePath = points
-    .map(
-      (point, index) =>
-        `${index === 0 ? "M" : "L"}${point.x.toFixed(2)} ${point.y.toFixed(2)}`,
-    )
+    .map((point, index) => {
+      const gap = index > 0 && kind === "line" && parsePerformanceDate(chartData[index].date) - parsePerformanceDate(chartData[index-1].date) > 45 * 86400000;
+      return `${index === 0 || gap ? "M" : "L"}${point.x.toFixed(2)} ${point.y.toFixed(2)}`;
+    })
     .join(" ");
 
   const zeroY = Math.min(
@@ -2512,7 +2513,7 @@ function PerformanceMiniChart({
                 >
                   <title>
                     {formatChartDate(chartData[index].date)} · flux{" "}
-                    {formatChartAxisEuro(change, false)}
+                    {formatter(change)}
                   </title>
                 </rect>
               );
@@ -4391,11 +4392,11 @@ function PerformancePage({
               <h2>Gain sur apports nets</h2>
               <p className="muted">Gain / apports nets aux dates valorisées. Ce ratio n’est pas un TWR.</p>
             </div>
-            <strong>{formatSignedPercent(performanceAnalytics.twrPercent)}</strong>
+            <strong>{formatSignedPercent(performanceAnalytics.returnPercent)}</strong>
           </div>
 
           <PerformanceMiniChart
-            data={performanceAnalytics.twrSeries}
+            data={performanceAnalytics.returnSeries}
             emptyMessage="Il faut plusieurs valorisations pour afficher le gain historique."
             formatter={formatSignedPercent}
           />
@@ -4683,13 +4684,13 @@ function PortfolioChart({
       setHoverDate(start+Math.max(0,Math.min(1,(local.x-left)/(right-left)))*(todayMs-start));
     }}>
       {scale.ticks.map(value=><g key={value}><line className="atlas-chart-grid" x1={left} x2={right} y1={y(value)} y2={y(value)}/><text x={left-12} y={y(value)+4} textAnchor="end">{formatChartAxisEuro(value,isPrivacyMode)}</text></g>)}
-      {ticks.map(time=><text key={time} x={x(time)} y={bottom+24} textAnchor="middle">{new Date(time).toLocaleDateString("fr-FR",{month:"short",year:"2-digit",timeZone:"UTC",...(monthTicks.length?{}:{day:"numeric"})})}</text>)}
+      {ticks.map(time=><text key={time} x={x(time)} y={bottom+24} textAnchor="middle">{new Date(time).toLocaleDateString("fr-FR",{month:"short",year:"2-digit",timeZone:"UTC",day:monthTicks.length?undefined:"numeric"})}</text>)}
       {capitalPoints.length>1 ? <path d={path(capitalPoints)} className="atlas-capital-line"/>:null}
       {data.slice(1).map((p,i)=><path key={p.time} d={path([data[i],p])} className={p.time-data[i].time>45*day?"atlas-wealth-line atlas-missing-line":"atlas-wealth-line"}/>)}
       {data.map(p=><circle key={p.time} cx={x(p.time)} cy={y(p.value)} r={p.time===todayMs?5:2.4} className="atlas-wealth-dot"><title>{p.date} · {displayEuro(p.value,isPrivacyMode)}</title></circle>)}
       {hoverDate!==null?<g><line x1={x(selected.time)} x2={x(selected.time)} y1={top} y2={bottom} className="atlas-chart-cursor"/><circle cx={x(selected.time)} cy={y(selected.value)} r={5} className="atlas-wealth-dot"/></g>:null}
     </svg>
-    <p className="muted atlas-chart-foot">{data.length} valorisation(s), dont la valeur actuelle. {gaps || data[0].time-start>45*day ? "Les intervalles de plus de 45 jours sans valorisation ne sont pas reconstitués : aucune cotation fictive." : "Les points correspondent aux mesures enregistrées."}{data.length===1?" Pas d’autre mesure disponible sur cette période.":""}</p>
+    <p className="muted atlas-chart-foot">{data.length} valorisation(s), dont la valeur actuelle. {gaps || data[0].time-start>45*day ? "Les intervalles de plus de 45 jours sans valorisation ne sont pas reconstitués. Pointillés = mesures manquantes." : "Les points correspondent aux mesures enregistrées."}{data.length===1?" Pas d’autre mesure disponible sur cette période.":""}</p>
   </div>;
 }
 
