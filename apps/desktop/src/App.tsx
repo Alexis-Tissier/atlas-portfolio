@@ -2,7 +2,7 @@ import { Fragment, FormEvent, memo, useCallback, useEffect, useMemo, useState, u
 import { invoke } from "@tauri-apps/api/core";
 import "./App.css";
 import "./Signature.css";
-import { buildTimeWeightedReturn } from "./core/timeWeightedReturn";
+import { buildTimeWeightedReturn, buildGainOnContributions } from "./core/timeWeightedReturn";
 import { buildTrades, chronologicalTransactions, summarizeTrades, tradeKey, tradeResult, tradeReturn, type Trade } from "./core/tradeAnalytics";
 import SectorAllocationCard from "./SectorAllocationCard";
 import { monthlyContribution } from "./mocks/mockPortfolio";
@@ -2075,60 +2075,8 @@ function buildPerformanceAnalytics(
   snapshots: DashboardData["snapshots"],
   flows: DatedCashFlow[],
 ): PerformanceAnalytics {
-  const performanceByDate = new Map<string, number>();
-
-  for (const snapshot of snapshots) {
-    if (parsePerformanceDate(snapshot.date) <= 0) {
-      continue;
-    }
-
-    const totalValue = Number(snapshot.total_value);
-    const investedCapital = Number(snapshot.invested_capital);
-    const storedPerformancePercent = Number(
-      snapshot.performance_percent,
-    );
-
-    if (
-      Number.isFinite(storedPerformancePercent)
-      && snapshot.performance_percent !== null
-      && snapshot.performance_percent !== undefined
-    ) {
-      performanceByDate.set(
-        snapshot.date,
-        storedPerformancePercent,
-      );
-    } else if (
-      Number.isFinite(totalValue)
-      && Number.isFinite(investedCapital)
-      && Math.abs(investedCapital) > 0.000001
-    ) {
-      performanceByDate.set(
-        snapshot.date,
-        ((totalValue - investedCapital) / investedCapital) * 100,
-      );
-    }
-
-
-  }
-
-  const today = new Date().toISOString().slice(0, 10);
-  performanceByDate.set(
-    today,
-    Number.isFinite(summary.performance_percent)
-      ? summary.performance_percent
-      : 0,
-  );
-
-  const returnSeries = [...performanceByDate.entries()]
-    .map(([pointDate, value]) => ({
-      date: pointDate,
-      value,
-    }))
-    .sort(
-      (left, right) =>
-        parsePerformanceDate(left.date)
-        - parsePerformanceDate(right.date),
-    );
+  const today = new Date().toLocaleDateString("sv-SE");
+  const returnSeries = buildGainOnContributions([...snapshots, {date:today,total_value:summary.total}], flows);
 
   const monthlyFlows = new Map<string, number>();
   for (const flow of flows) {
@@ -4389,10 +4337,10 @@ function PerformancePage({
             <strong className={twr.percent===null?"":twr.percent>=0?"positive":"negative"}>{twr.percent===null?"—":formatSignedPercent(twr.percent)}</strong>
           </div>
           <SignatureReturnChart data={twr.series} />
-          <p className="signature-history-note">{twr.unavailable?"Calcul interrompu : capital nul ou flux incompatibles.":twr.estimated?"Estimation Modified Dietz sur les intervalles sans valorisation à la date des flux.":"Convention de flux en fin de journée ; rendement non annualisé."} {twr.gaps>0?` ${twr.gaps} intervalle(s) de plus de 7 jours sans mesure.`:""} Base 0 % à la première valorisation positive. {snapshots.some(p=>p.reconstructed)?"Certaines valorisations sont reconstituées à partir des cours locaux.":""}</p>
+          <p className="signature-history-note">{twr.unavailable?"Calcul interrompu : capital nul ou flux incompatibles.":twr.estimated?"Estimation Modified Dietz sur les intervalles incomplets : apports en début de journée, retraits en fin de journée.":"Apports en début de journée, retraits en fin de journée ; rendement non annualisé."} {twr.gaps>0?` ${twr.gaps} intervalle(s) de plus de 7 jours sans mesure.`:""} Base 0 % à la première valorisation positive ; le calcul dépend de la qualité des valorisations. {snapshots.some(p=>p.reconstructed)?"Certaines valorisations sont reconstituées à partir des cours locaux.":""}</p>
         </article>
         <article className="card performance-card">
-          <div className="card-header"><div><h2>Gain sur apports nets</h2><p className="muted">Gain divisé par les apports nets ; distinct du TWR.</p></div><strong>{formatSignedPercent(performanceAnalytics.returnPercent)}</strong></div>
+          <div className="card-header"><div><h2>Gain sur apports nets</h2><p className="muted">Gain / apports nets recalculés depuis les transactions à chaque date.</p></div><strong>{formatSignedPercent(performanceAnalytics.returnPercent)}</strong></div>
           <SignatureReturnChart data={performanceAnalytics.returnSeries} />
         </article>
         <article className="card performance-card performance-flow-card">
@@ -4710,6 +4658,7 @@ function SignatureReturnChart({data}:{data:PerformanceSeriesPoint[]}) {
   if(rows.length<2)return <p className="muted">Historique insuffisant pour calculer ce rendement.</p>;
   const w=720,h=240,left=65,right=700,top=16,bottom=202;
   const first=parsePerformanceDate(rows[0].date),last=parsePerformanceDate(rows[rows.length-1].date);
+  const hasGaps=rows.slice(1).some((p,i)=>parsePerformanceDate(p.date)-parsePerformanceDate(rows[i].date)>7*86400000);
   const scale=buildNiceChartScale(rows.map(p=>p.value),{includeZero:true,targetIntervals:4});
   const x=(date:string)=>left+(parsePerformanceDate(date)-first)/Math.max(last-first,86400000)*(right-left);
   const y=(value:number)=>top+(scale.max-value)/Math.max(scale.max-scale.min,0.000001)*(bottom-top);
@@ -4720,7 +4669,7 @@ function SignatureReturnChart({data}:{data:PerformanceSeriesPoint[]}) {
   {rows.slice(1).map((p,i)=><path key={p.date} className={parsePerformanceDate(p.date)-parsePerformanceDate(rows[i].date)>7*86400000?"sig-line sig-dashed":"sig-line"} d={`M${x(rows[i].date)} ${y(rows[i].value)}L${x(p.date)} ${y(p.value)}`}/>)}
   <circle className="sig-dot" cx={x(rows[rows.length-1].date)} cy={y(rows[rows.length-1].value)} r="4"/>
   {hover!==null?<g><line className="sig-grid" x1={x(selected.date)} x2={x(selected.date)} y1={top} y2={bottom}/><circle className="sig-dot" cx={x(selected.date)} cy={y(selected.value)} r="4"/></g>:null}
-  </svg><p className="signature-history-note">{formatDate(selected.date)} · <strong>{formatSignedPercent(selected.value)}</strong> · pointillés : intervalle sans mesure</p></div>;
+  </svg><p className="signature-history-note">{formatDate(selected.date)} · <strong>{formatSignedPercent(selected.value)}</strong> {hasGaps?" · pointillés : intervalle sans mesure":""}</p></div>;
 }
 
 function SignatureBestAssets({trades,isPrivacyMode}:{trades:Trade[];isPrivacyMode:boolean}) {
