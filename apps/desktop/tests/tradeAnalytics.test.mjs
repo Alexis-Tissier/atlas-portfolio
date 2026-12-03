@@ -64,3 +64,9 @@ test("accounts do not share cost basis", () => {
   const { trades } = build([tx("a","2025-01-01","buy",1,100),tx("b","2025-02-01","sell",1,110,0,"cto")]);
   assert.equal(trades.length,1); assert.equal(trades[0].closed,null);
 });
+
+test("weighted return before fees uses purchase principal, not total buy and sell fees",()=>{
+  const {trades}=build([tx("a","2025-01-01","buy",1,100,2),tx("b","2025-02-01","sell",1,110,3)]);
+  const stats=summarizeTrades(trades);
+  close(stats.totalGain,5);close(stats.weightedReturn,5/102*100);close(stats.weightedReturnBeforeFees,10);
+});
