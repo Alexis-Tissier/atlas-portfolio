@@ -652,3 +652,5 @@ export async function createOpeningPositionAdjustments() {
 export async function createOpeningCashAdjustments() {
   return invoke<number>("create_opening_cash_adjustments");
 }
+export type HistoryBackfillSummary = {assets:number;imported:number;errors:string[]};
+export function backfillPortfolioHistory() {return invoke<HistoryBackfillSummary>("backfill_portfolio_history");}
