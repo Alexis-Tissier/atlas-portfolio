@@ -38,9 +38,9 @@ jobs:
           tagName: v__VERSION__-alpha
           releaseName: Atlas Portfolio v__VERSION__ alpha
           releaseBody: |
-            Version de test Windows : historique complet des trades, statistiques avancées, graphique chronologique et enregistrement des valorisations.
-            Le graphique des apports nets est facultatif. Sauvegardez vos données locales avant installation.
-            Installateur x64 non signé. Les données restent sur votre PC.
+            Atlas Signature : interface harmonisée, transactions compactes, historique des trades et graphique TWR.
+            Reconstruction des valorisations depuis les cours locaux disponibles ; les périodes non couvertes restent signalées.
+            Sauvegardez vos données locales avant installation. Installateur Windows x64 non signé.
           releaseDraft: false
           prerelease: true
           args: --bundles nsis
