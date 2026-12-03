@@ -5099,3 +5099,30 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
+
+#[cfg(test)]
+mod signature_history_tests {
+    use super::*;
+    #[test]
+    fn history_recovers_quotes_without_overwriting_saved_snapshots() {
+        let c=Connection::open_in_memory().unwrap();
+        c.execute_batch(INITIAL_SCHEMA).unwrap();
+        c.execute_batch("
+          INSERT INTO accounts(id,name,type,cash_balance) VALUES('pea','PEA','pea',0);
+          INSERT INTO securities(id,name,ticker,asset_class) VALUES('s','Test','T','Actions');
+          INSERT INTO positions(id,account_id,security_id,quantity,average_price,current_price) VALUES('p','pea','s',1,100,120);
+          INSERT INTO transactions(id,date,type,to_account_id,amount) VALUES('d','2025-01-01','deposit','pea',100);
+          INSERT INTO transactions(id,date,type,account_id,security_id,quantity,price,amount) VALUES('b','2025-01-01','buy','pea','s',1,100,100);
+          INSERT INTO prices(security_id,date,close_price) VALUES('s','2025-01-01',100),('s','2025-02-01',110),('s','2025-03-01',120);
+        ").unwrap();
+        let ids=std::collections::HashSet::from(["pea".to_string()]);
+        let mut saved=vec![DashboardSnapshot{date:"2025-01-01".into(),total_value:101.0,invested_capital:Some(100.0),performance_amount:Some(1.0),performance_percent:Some(1.0),reconstructed:false}];
+        fill_missing_history(&c,&ids,&mut saved);
+        assert_eq!(saved.len(),3);
+        assert_eq!(saved[0].total_value,101.0);
+        assert_eq!(saved[1].total_value,110.0);
+        assert!(saved[1].reconstructed);
+        c.execute("UPDATE accounts SET cash_balance=50",[]).unwrap();
+        assert!(reconstructed_history(&c,&ids).unwrap().is_empty());
+    }
+}
