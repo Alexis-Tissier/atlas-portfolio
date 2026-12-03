@@ -3469,6 +3469,10 @@ fn update_open_position_prices() -> Result<PriceUpdateSummary, String> {
         }
     }
 
+    if let (Ok(accounts), Ok(positions)) = (read_accounts(&connection), read_raw_positions(&connection)) {
+        if let Err(error)=record_current_snapshots(&connection,&accounts,&positions) { eprintln!("Snapshot après cours : {error}"); }
+    }
+
     let updated_at = connection
         .query_row("SELECT datetime('now', 'localtime')", [], |row| {
             row.get::<_, String>(0)
