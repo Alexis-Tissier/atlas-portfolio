@@ -30,6 +30,10 @@ jobs:
         working-directory: apps/desktop
       - run: node --experimental-strip-types --test tests/*.test.mjs
         working-directory: apps/desktop
+      - run: npm run build
+        working-directory: apps/desktop
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --lib signature_history_tests
+        working-directory: apps/desktop
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -38,9 +42,10 @@ jobs:
           tagName: v__VERSION__-alpha
           releaseName: Atlas Portfolio v__VERSION__ alpha
           releaseBody: |
-            Atlas Signature : récupération des cours historiques journaliers, correction du défilement, classement des trades par somme des rendements.
-            Rendements pondérés avant et après frais, gain net des trades clôturés. Les historiques indisponibles restent signalés.
-            Sauvegardez vos données locales avant installation. Installateur Windows x64 non signé.
+            TWR : apports début de journée, retraits fin de journée, estimations explicites sur les périodes incomplètes.
+            Gain sur apports recalculé depuis le journal, reconstruction journalière, récupération prudente des cours autour des divisions.
+            Les devises étrangères non converties restent signalées. Sauvegardez vos données locales avant installation.
+            Installateur Windows x64 non signé.
           releaseDraft: false
           prerelease: true
           args: --bundles nsis
