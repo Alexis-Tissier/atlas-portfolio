@@ -1,6 +1,8 @@
 import { Fragment, FormEvent, memo, useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import "./App.css";
+import "./Signature.css";
+import { buildTimeWeightedReturn } from "./core/timeWeightedReturn";
 import { buildTrades, chronologicalTransactions, summarizeTrades, tradeKey, tradeResult, tradeReturn, type Trade } from "./core/tradeAnalytics";
 import SectorAllocationCard from "./SectorAllocationCard";
 import { monthlyContribution } from "./mocks/mockPortfolio";
@@ -687,6 +689,8 @@ function App() {
   return (
     <div className={isDarkMode ? "app-shell dark" : "app-shell"}>
       <aside className="sidebar">
+        <div className="signature-brand"><strong>Atlas.</strong><small>PORTFOLIO</small></div>
+        <div className="signature-nav-label">GESTION</div>
         <nav className="nav">
           {nav.map((item) => (
             <button
@@ -726,9 +730,7 @@ function App() {
       <main className="main">
         <header className="topbar">
           <div className="top-left">
-            <button>‹</button>
-            <button>›</button>
-            <strong>Atlas Portfolio</strong>
+            <span>Atlas Portfolio</span><span>/</span><strong>{currentPage}</strong>
           </div>
 
           <div className="top-right">
@@ -4227,6 +4229,7 @@ function PerformancePage({
     snapshots,
     ledger.externalFlows,
   );
+  const twr = buildTimeWeightedReturn([...snapshots, {date: new Date().toLocaleDateString("sv-SE"), total_value:summary.total}], ledger.externalFlows);
   const classPerformanceRows = buildPerformanceBreakdown(
     ledger.positionRows,
     summary.total,
@@ -4255,56 +4258,14 @@ function PerformancePage({
 
       
 
-      <div className="transaction-summary-grid performance-engine-summary">
-        <MetricCard
-          label="Patrimoine actuel"
-          value={displayEuro(summary.total, isPrivacyMode)}
-          note="positions au cours actuel + cash"
-        />
-        <MetricCard
-          label="Apports nets"
-          value={displayEuro(ledger.netContributions, isPrivacyMode)}
-          note="ouvertures + dépôts − retraits"
-        />
-        <MetricCard
-          label="Gain total"
-          value={displayEuro(ledger.totalGain, isPrivacyMode)}
-          note={formatSignedPercent(ledger.totalGainPercent)}
-        />
-        <MetricCard
-          label="Rendement personnel"
-          value={xirrText}
-          note="XIRR annualisé selon les flux"
-        />
-        <MetricCard
-          label="Plus-value latente"
-          value={displayEuro(ledger.unrealizedGain, isPrivacyMode)}
-          note="positions encore ouvertes"
-        />
-        <MetricCard
-          label="Plus-value réalisée"
-          value={displayEuro(ledger.realizedGain, isPrivacyMode)}
-          note="ventes nettes des coûts connus"
-        />
-        <MetricCard
-          label="Dividendes"
-          value={displayEuro(ledger.dividends, isPrivacyMode)}
-          note="revenus encaissés"
-        />
-        <MetricCard
-          label="Frais enregistrés"
-          value={displayEuro(ledger.totalFees, isPrivacyMode)}
-          note="ordres + frais autonomes"
-        />
-      </div>
-
       <div className="performance-engine-grid">
-        <article className="card performance-chart-card performance-engine-chart">
+        <div className="signature-performance-hero">
+        <article className="signature-performance-main">
           <div className="card-header">
             <div>
-              <h2>Patrimoine dans le temps</h2>
+              <h2>Valeur du portefeuille</h2>
               <p className="muted">
-                Valorisation réelle et apports nets · les périodes sans mesure restent visibles.
+                Historique des valorisations
               </p>
             </div>
             <div className="atlas-period-switch" aria-label="Période">
@@ -4319,35 +4280,36 @@ function PerformancePage({
             netContributions={ledger.netContributions}
             flows={ledger.externalFlows}
             isPrivacyMode={isPrivacyMode}
+            signatureMetrics={[
+              {label:"Gain total",value:displayEuro(ledger.totalGain,isPrivacyMode),note:formatSignedPercent(ledger.totalGainPercent)+" depuis l’ouverture",tone:ledger.totalGain>=0?"positive":"negative"},
+              {label:"Rendement annualisé",value:xirrText,note:"XIRR · flux pris en compte"},
+              {label:"Rendement TWR",value:twr.percent===null?"—":formatSignedPercent(twr.percent),note:twr.estimated||snapshots.some(p=>p.reconstructed)?"Rendement lié estimé":"Rendement lié non annualisé",tone:twr.percent===null?"":twr.percent>=0?"positive":"negative"},
+              {label:"Plus-value réalisée",value:displayEuro(ledger.realizedGain,isPrivacyMode),note:"Net des frais d’ordres",tone:ledger.realizedGain>=0?"positive":"negative"},
+            ]}
           />
         </article>
 
-        <article className="card atlas-trade-stats performance-engine-chart">
-          <div className="card-header"><div><h2>Analyse des trades</h2><p className="muted">Statistiques sur les cycles clôturés avec coût connu, hors dividendes.</p></div><strong>{tradeStats.verified} / {tradeStats.closed} analysables</strong></div>
-          <TradeStatistics stats={tradeStats} isPrivacyMode={isPrivacyMode} />
-          {ledger.tradeHistory.issues > 0 ? <p className="performance-engine-warning">{ledger.tradeHistory.issues} anomalie(s) dans l’historique. Les résultats incertains sont exclus des statistiques ; une vente sans coût connu n’est pas assimilée à un bénéfice.</p> : null}
-        </article>
-
-        <article className="card performance-composition-card">
+        <article className="signature-performance-origin performance-composition-card">
           <div className="card-header performance-section-header">
             <div>
-              <h2>Origine de la performance</h2>
+              <h2>Origine des gains</h2>
               <p className="muted">
-                Les frais d’ordres sont déjà intégrés au PRU et aux ventes.
-                Les frais autonomes sont déduits séparément.
+                Décomposition du résultat
               </p>
             </div>
           </div>
 
+          <div className="signature-result-total"><span>Résultat net</span><strong className={ledger.totalGain>=0?"positive":"negative"}>{displayEuro(ledger.totalGain,isPrivacyMode)}</strong></div>
+          <div className="signature-origin-bar" aria-hidden="true">{[ledger.realizedGain,ledger.unrealizedGain,ledger.dividends,-ledger.standaloneFees].map((value,index)=>Math.abs(value)>0?<span key={index} style={{flexGrow:Math.abs(value)}} className={value<0?"signature-origin-loss":""}/>:null)}</div>
           <div className="performance-composition-list">
             <div>
-              <span>Latent</span>
+              <span>Plus-value latente</span>
               <strong className={ledger.unrealizedGain >= 0 ? "positive" : "negative"}>
                 {displayEuro(ledger.unrealizedGain, isPrivacyMode)}
               </strong>
             </div>
             <div>
-              <span>Réalisé</span>
+              <span>Plus-value réalisée</span>
               <strong className={ledger.realizedGain >= 0 ? "positive" : "negative"}>
                 {displayEuro(ledger.realizedGain, isPrivacyMode)}
               </strong>
@@ -4364,6 +4326,7 @@ function PerformancePage({
                 − {displayEuro(ledger.standaloneFees, isPrivacyMode)}
               </strong>
             </div>
+            <div><span>Frais enregistrés (dont frais d’ordres)</span><strong>{displayEuro(ledger.totalFees,isPrivacyMode)}</strong></div>
             <div className="performance-composition-total">
               <span>Performance expliquée</span>
               <strong className={ledger.explainedGain >= 0 ? "positive" : "negative"}>
@@ -4384,24 +4347,34 @@ function PerformancePage({
               Le gain total est cohérent avec les opérations enregistrées.
             </p>
           )}
+          <p className="signature-origin-foot">Les frais d’ordres sont déjà déduits des plus-values. Les frais autonomes ne sont déduits qu’une fois.</p>
         </article>
+        </div>
+
+        <div className="signature-trade-analysis">
+        <article className="atlas-trade-stats signature-quality">
+          <div className="card-header"><div><h2>Qualité des trades</h2><p className="muted">Statistiques sur les cycles clôturés avec coût connu, hors dividendes.</p></div><strong>{tradeStats.verified} / {tradeStats.closed} analysables</strong></div>
+          <TradeStatistics stats={tradeStats} isPrivacyMode={isPrivacyMode} />
+          {ledger.tradeHistory.issues > 0 ? <p className="performance-engine-warning">{ledger.tradeHistory.issues} anomalie(s) dans l’historique. Les résultats incertains sont exclus des statistiques ; une vente sans coût connu n’est pas assimilée à un bénéfice.</p> : null}
+        </article>
+          <article className="signature-best-assets">
+            <div className="card-header"><div><h2>Meilleurs actifs</h2><p className="muted">Classement par gain net connu · trades ouverts et clôturés.</p></div></div>
+            <SignatureBestAssets trades={ledger.tradeHistory.trades} isPrivacyMode={isPrivacyMode} />
+          </article>
+        </div>
 
         <article className="card performance-card performance-twr-card">
           <div className="card-header">
-            <div>
-              <h2>Gain sur apports nets</h2>
-              <p className="muted">Gain / apports nets aux dates valorisées. Ce ratio n’est pas un TWR.</p>
-            </div>
-            <strong>{formatSignedPercent(performanceAnalytics.returnPercent)}</strong>
+            <div><h2>Rendement temps-pondéré (TWR)</h2><p className="muted">Performance liée, neutralisant les apports et retraits.</p></div>
+            <strong className={twr.percent===null?"":twr.percent>=0?"positive":"negative"}>{twr.percent===null?"—":formatSignedPercent(twr.percent)}</strong>
           </div>
-
-          <PerformanceMiniChart
-            data={performanceAnalytics.returnSeries}
-            emptyMessage="Il faut plusieurs valorisations pour afficher le gain historique."
-            formatter={formatSignedPercent}
-          />
+          <SignatureReturnChart data={twr.series} />
+          <p className="signature-history-note">{twr.unavailable?"Calcul interrompu : capital nul ou flux incompatibles.":twr.estimated?"Estimation Modified Dietz sur les intervalles sans valorisation à la date des flux.":"Convention de flux en fin de journée ; rendement non annualisé."} {twr.gaps>0?` ${twr.gaps} intervalle(s) de plus de 7 jours sans mesure.`:""} Base 0 % à la première valorisation positive. {snapshots.some(p=>p.reconstructed)?"Certaines valorisations sont reconstituées à partir des cours locaux.":""}</p>
         </article>
-
+        <article className="card performance-card">
+          <div className="card-header"><div><h2>Gain sur apports nets</h2><p className="muted">Gain divisé par les apports nets ; distinct du TWR.</p></div><strong>{formatSignedPercent(performanceAnalytics.returnPercent)}</strong></div>
+          <SignatureReturnChart data={performanceAnalytics.returnSeries} />
+        </article>
         <article className="card performance-card performance-flow-card">
           <div className="card-header performance-section-header">
             <div>
@@ -4420,6 +4393,8 @@ function PerformancePage({
             kind="contributions"
           />
         </article>
+
+
 
       </div>
 
@@ -4610,6 +4585,7 @@ function PortfolioChart({
   snapshots,
   netContributions,
   flows,
+  signatureMetrics,
 }: {
   currentTotal: number;
   isPrivacyMode: boolean;
@@ -4617,6 +4593,7 @@ function PortfolioChart({
   snapshots: DashboardData["snapshots"];
   netContributions?: number;
   flows?: DatedCashFlow[];
+  signatureMetrics?: {label:string;value:string;note:string;tone?:string}[];
 }) {
   const [hoverDate, setHoverDate] = useState<number | null>(null);
   const [showCapital, setShowCapital] = useState(false);
@@ -4624,13 +4601,13 @@ function PortfolioChart({
   const today = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0") + "-" + String(now.getDate()).padStart(2, "0");
   const todayMs = Date.parse(today);
   const day = 86400000;
-  const byDate = new Map<number, number>();
+  const byDate = new Map<number, {value:number; reconstructed:boolean}>();
   for (const snapshot of snapshots) {
     const time = parseChartTimestamp(snapshot.date);
-    if (time !== null && time <= todayMs && Number.isFinite(snapshot.total_value)) byDate.set(time, snapshot.total_value);
+    if (time !== null && time <= todayMs && Number.isFinite(snapshot.total_value)) byDate.set(time, {value:snapshot.total_value,reconstructed:!!snapshot.reconstructed});
   }
-  byDate.set(todayMs, currentTotal);
-  const all = [...byDate.entries()].sort((a,b) => a[0]-b[0]).map(([time,value]) => ({ date: new Date(time).toISOString().slice(0,10), value, time }));
+  byDate.set(todayMs, {value:currentTotal,reconstructed:false});
+  const all = [...byDate.entries()].sort((a,b) => a[0]-b[0]).map(([time,point]) => ({ date: new Date(time).toISOString().slice(0,10), ...point, time }));
   const days = chartPeriodDays(period);
   const start = days ? todayMs - days * day : Math.min(all[0].time, todayMs - day, ...(flows ?? []).map(f => Date.parse(f.date.toISOString().slice(0,10))));
   const data = all.filter(p => p.time >= start);
@@ -4658,7 +4635,8 @@ function PortfolioChart({
   const x = (time:number) => left + (time-start)/Math.max(todayMs-start,day)*(right-left);
   const y = (value:number) => top + (scale.max-value)/Math.max(scale.max-scale.min, 0.000001)*(bottom-top);
   const path = (points: {time:number;value:number}[]) => points.map((p,i)=>(i?"L":"M")+x(p.time)+" "+y(p.value)).join(" ");
-  const gaps = data.slice(1).filter((p,i) => p.time-data[i].time>45*day).length;
+  const gaps = data.slice(1).filter((p,i) => p.time-data[i].time>7*day).length;
+  const reconstructedCount=data.filter(p=>p.reconstructed).length;
   const monthTicks:number[] = [];
   const cursor = new Date(start);
   cursor.setUTCDate(1);
@@ -4670,13 +4648,14 @@ function PortfolioChart({
   const ticks = monthTicks.length ? monthTicks.filter((_,i)=>i%Math.max(1,Math.ceil(monthTicks.length/12))===0) : [start,todayMs];
   const selected = hoverDate === null ? data[data.length-1] : data.reduce((best,p)=>Math.abs(p.time-hoverDate)<Math.abs(best.time-hoverDate)?p:best,data[0]);
   const selectedCapital = flows ? [...cash.entries()].filter(([time]) => time<=selected.time).reduce((sum,[,amount])=>sum+amount,0) : null;
-  return <div className="atlas-wealth-chart">
+  return <div className={signatureMetrics?"atlas-wealth-chart signature-wealth-chart":"atlas-wealth-chart"}>
     <div className="atlas-chart-readout">
-      <div><small>{selected.time === todayMs ? "Aujourd’hui" : formatDate(selected.date)}</small><strong>{displayEuro(selected.value,isPrivacyMode)}</strong></div>
+      <div><small>{selected.time === todayMs ? "Aujourd’hui" : formatDate(selected.date)}{selected.reconstructed?" · reconstitué":""}</small><strong>{displayEuro(selected.value,isPrivacyMode)}</strong></div>
       {selectedCapital !== null ? <div><small>Apports nets</small><strong>{displayEuro(selectedCapital,isPrivacyMode)}</strong></div> : null}
       {selectedCapital !== null ? <div><small>Gain</small><strong className={selected.value-selectedCapital>=0?"positive":"negative"}>{displayEuro(selected.value-selectedCapital,isPrivacyMode)}</strong></div> : null}
     </div>
-    <div className="atlas-chart-legend"><span><i className="atlas-wealth-key"/> Patrimoine</span>{flows ? <label className="atlas-capital-toggle"><input type="checkbox" checked={showCapital} onChange={event=>setShowCapital(event.target.checked)}/><i className="atlas-capital-key"/> Apports nets</label>:null}<span><i className="atlas-gap-key"/> Historique manquant</span></div>
+    {signatureMetrics?<div className="signature-hero-metrics">{signatureMetrics.map(m=><div key={m.label}><small>{m.label}</small><strong className={m.tone}>{m.value}</strong><span>{m.note}</span></div>)}</div>:null}
+    <div className="atlas-chart-legend"><span><i className="atlas-wealth-key"/> Patrimoine</span>{flows ? <label className="atlas-capital-toggle"><input type="checkbox" checked={showCapital} onChange={event=>setShowCapital(event.target.checked)}/><i className="atlas-capital-key"/> Apports nets</label>:null}{reconstructedCount>0?<span><i className="signature-reconstructed-key"/> Reconstitué</span>:null}{gaps>0?<span><i className="atlas-gap-key"/> Historique manquant</span>:null}</div>
     <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Évolution du patrimoine selon les dates réelles" onMouseLeave={()=>setHoverDate(null)} onMouseMove={event=>{
       const svg=event.currentTarget;
       const point=svg.createSVGPoint(); point.x=event.clientX; point.y=event.clientY;
@@ -4686,13 +4665,46 @@ function PortfolioChart({
     }}>
       {scale.ticks.map(value=><g key={value}><line className="atlas-chart-grid" x1={left} x2={right} y1={y(value)} y2={y(value)}/><text x={left-12} y={y(value)+4} textAnchor="end">{formatChartAxisEuro(value,isPrivacyMode)}</text></g>)}
       {ticks.map(time=><text key={time} x={x(time)} y={bottom+24} textAnchor="middle">{new Date(time).toLocaleDateString("fr-FR",{month:"short",year:"2-digit",timeZone:"UTC",day:monthTicks.length?undefined:"numeric"})}</text>)}
+      {data.slice(1).map((p,i)=>p.time-data[i].time<=7*day?<path key={`fill-${p.time}`} d={`${path([data[i],p])} L${x(p.time)} ${bottom} L${x(data[i].time)} ${bottom} Z`} className="signature-wealth-fill"/>:null)}
       {showCapital && capitalPoints.length>1 ? <path d={path(capitalPoints)} className="atlas-capital-line"/>:null}
-      {data.slice(1).map((p,i)=><path key={p.time} d={path([data[i],p])} className={p.time-data[i].time>45*day?"atlas-wealth-line atlas-missing-line":"atlas-wealth-line"}/>)}
-      {data.map(p=><circle key={p.time} cx={x(p.time)} cy={y(p.value)} r={p.time===todayMs?5:2.4} className="atlas-wealth-dot"><title>{p.date} · {displayEuro(p.value,isPrivacyMode)}</title></circle>)}
+      {data.slice(1).map((p,i)=><path key={p.time} d={path([data[i],p])} className={p.time-data[i].time>7*day?"atlas-wealth-line atlas-missing-line":p.reconstructed||data[i].reconstructed?"atlas-wealth-line signature-reconstructed-line":"atlas-wealth-line"}/>)}
+      {data.map(p=><circle key={p.time} cx={x(p.time)} cy={y(p.value)} r={p.time===todayMs?4:data.length>100?0:1.6} className="atlas-wealth-dot"><title>{p.date} · {displayEuro(p.value,isPrivacyMode)}</title></circle>)}
       {hoverDate!==null?<g><line x1={x(selected.time)} x2={x(selected.time)} y1={top} y2={bottom} className="atlas-chart-cursor"/><circle cx={x(selected.time)} cy={y(selected.value)} r={5} className="atlas-wealth-dot"/></g>:null}
     </svg>
-    <p className="muted atlas-chart-foot">{data.length} valorisation(s), dont la valeur actuelle. {gaps || data[0].time-start>45*day ? "Les intervalles de plus de 45 jours sans valorisation ne sont pas reconstitués. Pointillés = mesures manquantes." : "Les points correspondent aux mesures enregistrées."}{data.length===1?" Pas d’autre mesure disponible sur cette période.":""}</p>
+    <p className="muted atlas-chart-foot">{data.length} valorisation(s), dont {reconstructedCount} reconstituée(s) depuis les transactions et les cours locaux (dernier cours connu, 4 jours maximum). {gaps || data[0].time-start>7*day ? "Pointillés : absence de mesure sur plus de 7 jours." : ""}{data.length===1?" Pas d’autre mesure disponible sur cette période.":""}</p>
   </div>;
+}
+
+function SignatureReturnChart({data}:{data:PerformanceSeriesPoint[]}) {
+  const [hover,setHover]=useState<number|null>(null);
+  const rows=[...data].filter(p=>Number.isFinite(p.value)&&parsePerformanceDate(p.date)>0).sort((a,b)=>a.date.localeCompare(b.date));
+  if(rows.length<2)return <p className="muted">Historique insuffisant pour calculer ce rendement.</p>;
+  const w=720,h=240,left=65,right=700,top=16,bottom=202;
+  const first=parsePerformanceDate(rows[0].date),last=parsePerformanceDate(rows[rows.length-1].date);
+  const scale=buildNiceChartScale(rows.map(p=>p.value),{includeZero:true,targetIntervals:4});
+  const x=(date:string)=>left+(parsePerformanceDate(date)-first)/Math.max(last-first,86400000)*(right-left);
+  const y=(value:number)=>top+(scale.max-value)/Math.max(scale.max-scale.min,0.000001)*(bottom-top);
+  const selected=hover===null?rows[rows.length-1]:rows.reduce((best,p)=>Math.abs(parsePerformanceDate(p.date)-hover)<Math.abs(parsePerformanceDate(best.date)-hover)?p:best,rows[0]);
+  return <div><svg className="signature-return-chart" viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Historique du rendement en pourcentage" onMouseLeave={()=>setHover(null)} onMouseMove={e=>{const svg=e.currentTarget;const matrix=svg.getScreenCTM();if(!matrix)return;const p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;const px=p.matrixTransform(matrix.inverse()).x;setHover(first+Math.max(0,Math.min(1,(px-left)/(right-left)))*(last-first));}}>
+  {scale.ticks.map(v=><g key={v}><line className="sig-grid" x1={left} x2={right} y1={y(v)} y2={y(v)}/><text x={left-8} y={y(v)+4} textAnchor="end">{formatSignedPercent(v)}</text></g>)}
+  {Array.from({length:5},(_,i)=>{const t=first+(last-first)*i/4;return <text key={i} x={left+(right-left)*i/4} y={bottom+24} textAnchor={i===0?"start":i===4?"end":"middle"}>{new Date(t).toLocaleDateString("fr-FR",{month:"short",year:"2-digit"})}</text>})}
+  {rows.slice(1).map((p,i)=><path key={p.date} className={parsePerformanceDate(p.date)-parsePerformanceDate(rows[i].date)>7*86400000?"sig-line sig-dashed":"sig-line"} d={`M${x(rows[i].date)} ${y(rows[i].value)}L${x(p.date)} ${y(p.value)}`}/>)}
+  <circle className="sig-dot" cx={x(rows[rows.length-1].date)} cy={y(rows[rows.length-1].value)} r="4"/>
+  {hover!==null?<g><line className="sig-grid" x1={x(selected.date)} x2={x(selected.date)} y1={top} y2={bottom}/><circle className="sig-dot" cx={x(selected.date)} cy={y(selected.value)} r="4"/></g>:null}
+  </svg><p className="signature-history-note">{formatDate(selected.date)} · <strong>{formatSignedPercent(selected.value)}</strong> · pointillés : intervalle sans mesure</p></div>;
+}
+
+function SignatureBestAssets({trades,isPrivacyMode}:{trades:Trade[];isPrivacyMode:boolean}) {
+  const groups=new Map<string,{name:string;gain:number;count:number}>();
+  for(const trade of trades) {
+    const gain=tradeResult(trade);
+    if(gain===null)continue;
+    const previous=groups.get(trade.securityId)??{name:trade.asset,gain:0,count:0};
+    previous.gain+=gain;previous.count++;groups.set(trade.securityId,previous);
+  }
+  const rows=[...groups.entries()].sort((a,b)=>b[1].gain-a[1].gain).slice(0,5);
+  const max=Math.max(1,...rows.map(([,r])=>Math.abs(r.gain)));
+  return rows.length?<div className="signature-ranking">{rows.map(([key,r])=><div key={key}><div><strong>{r.name}</strong><small>{r.count} trade(s)</small></div><strong className={r.gain>=0?"positive":"negative"}>{displayEuro(r.gain,isPrivacyMode)}</strong><span className="signature-ranking-track"><span className={r.gain<0?"signature-ranking-loss":""} style={{width:`${Math.abs(r.gain)/max*100}%`}}/></span></div>)}</div>:<p className="muted">Aucun trade avec résultat exploitable.</p>;
 }
 
 function TradeStatistics({stats,isPrivacyMode}:{stats:ReturnType<typeof summarizeTrades>;isPrivacyMode:boolean}) {
@@ -4774,6 +4786,8 @@ function PositionsPage({
   positionsError: string | null;
   priceUpdateSummary: PriceUpdateSummary | null;
 }) {
+  const [positionTab,setPositionTab] = useState<"open"|"history">("open");
+  const [priceDetails,setPriceDetails] = useState(false);
   const history = useMemo(() => buildTrades(transactions, positions, new Set(accounts.map(account => account.id))), [accounts, transactions, positions]);
   const totalValue = positions.reduce((sum, position) => sum + position.value, 0);
   const totalCost = positions.reduce((sum, position) => sum + position.cost, 0);
@@ -4791,7 +4805,9 @@ function PositionsPage({
         </div>
       </div>
 
-      <div className="transaction-summary-grid positions-summary-grid">
+      <div className="signature-position-tabs" role="tablist" aria-label="Positions"><button type="button" role="tab" aria-selected={positionTab==="open"} onClick={()=>setPositionTab("open")}>Positions ouvertes</button><button type="button" role="tab" aria-selected={positionTab==="history"} onClick={()=>setPositionTab("history")}>Historique des trades</button></div>
+      <div hidden={positionTab!=="open"}>
+      <div className="transaction-summary-grid positions-summary-grid signature-summary">
         <MetricCard label="Valeur positions" value={displayEuro(totalValue, isPrivacyMode)} note="hors cash" />
         <MetricCard label="Prix de revient" value={displayEuro(totalCost, isPrivacyMode)} note="coût estimé" />
         <MetricCard label="Perf. latente" value={displayEuro(totalPerformance, isPrivacyMode)} note={formatSignedPercent(totalCost > 0 ? (totalPerformance / totalCost) * 100 : 0)} />
@@ -4804,12 +4820,12 @@ function PositionsPage({
             <h2>Positions ouvertes</h2>
             <p>Cette page sert à repérer immédiatement un cours aberrant après une mise à jour.</p>
           </div>
-          <span className="status-pill connected">Positions</span>
+          <button className="signature-price-toggle" type="button" aria-expanded={priceDetails} onClick={()=>setPriceDetails(v=>!v)}>{priceDetails?"Masquer les détails des cours":"Détails des cours"}</button>
         </div>
 
         {positionsError ? <p className="error-text">{positionsError}</p> : null}
 
-        <table className="transactions-table positions-table">
+        <div className="signature-table-scroll"><table className="transactions-table positions-table">
           <thead>
             <tr>
               <th>Actif</th>
@@ -4819,10 +4835,10 @@ function PositionsPage({
               <th>Quantité</th>
               <th>PRU</th>
               <th>Cours</th>
-              <th>Source</th>
-              <th>Date prix</th>
-              <th>Symbole testé</th>
-              <th>Erreur prix</th>
+              {priceDetails?<th>Source</th>:null}
+              {priceDetails?<th>Date prix</th>:null}
+              {priceDetails?<th>Symbole testé</th>:null}
+              {priceDetails?<th>Erreur prix</th>:null}
               <th>Valeur</th>
               <th>Perf.</th>
               <th>Alerte</th>
@@ -4838,10 +4854,10 @@ function PositionsPage({
                 <td>{formatQuantity(position.quantity)}</td>
                 <td>{displayEuro(position.average_price, isPrivacyMode)}</td>
                 <td>{displayEuro(position.current_price, isPrivacyMode)}</td>
-                <td>{updatedBySecurityId.get(position.position_id)?.source ?? position.price_source ?? "manual"}</td>
-                <td>{position.price_date ?? "—"}</td>
-                <td>{updatedBySecurityId.get(position.position_id)?.used_symbol ?? errorBySecurityId.get(position.position_id)?.used_symbol ?? position.ticker}</td>
-                <td className="price-error-cell">{errorBySecurityId.get(position.position_id)?.message ?? "—"}</td>
+                {priceDetails?<td>{updatedBySecurityId.get(position.security_id)?.source ?? position.price_source ?? "manual"}</td>:null}
+                {priceDetails?<td>{position.price_date ?? "—"}</td>:null}
+                {priceDetails?<td>{updatedBySecurityId.get(position.security_id)?.used_symbol ?? errorBySecurityId.get(position.security_id)?.used_symbol ?? position.ticker}</td>:null}
+                {priceDetails?<td className="price-error-cell">{errorBySecurityId.get(position.security_id)?.message ?? "—"}</td>:null}
                 <td className="amount-cell">{displayEuro(position.value, isPrivacyMode)}</td>
                 <td className={position.performance_amount >= 0 ? "positive" : "negative"}>
                   {displayEuro(position.performance_amount, isPrivacyMode)} ({formatSignedPercent(position.performance_percent)})
@@ -4850,9 +4866,9 @@ function PositionsPage({
               </tr>
             ))}
           </tbody>
-        </table>
-      </article>
-      <TradeHistory trades={history.trades} issues={history.issues} isPrivacyMode={isPrivacyMode} />
+        </table></div>
+      </article></div>
+      <div hidden={positionTab!=="history"}><TradeHistory trades={history.trades} issues={history.issues} isPrivacyMode={isPrivacyMode} /></div>
     </section>
   );
 }
@@ -5060,7 +5076,7 @@ function TransactionsPage({
     .reduce((sum, transaction) => sum + transaction.amount, 0);
 
   return (
-    <section className="page">
+    <section className="page signature-transactions-page">
       <div className="title-block page-title-row">
         <div>
           <h1>Transactions</h1>
@@ -5094,10 +5110,10 @@ function TransactionsPage({
       <article className="card transaction-filter-card">
         <div className="transaction-filter-header">
           <div>
-            <h2>Filtrer les transactions</h2>
+            <h2>Filtres</h2>
             <p>
               {filteredTransactions.length} résultat(s) · {accountFilterSummary}.
-              Clique sur plusieurs comptes pour les combiner.
+              Sélection multiple possible.
             </p>
           </div>
 
@@ -5130,7 +5146,7 @@ function TransactionsPage({
                 type="button"
               >
                 <strong>{account.name}</strong>
-                <small>{labelForAccountType(account.account_type)}</small>
+                
               </button>
             ))}
           </div>
@@ -5178,7 +5194,7 @@ function TransactionsPage({
         </div>
       </article>
 
-      <div className="transaction-summary-grid">
+      <div className="transaction-summary-grid signature-transaction-metrics">
         <MetricCard label="Transactions" value={String(filteredTransactions.length)} note={accountFilterSummary} />
         <MetricCard label="Dépôts" value={displayEuro(totalDeposits, isPrivacyMode)} note="apports entrants" />
         <MetricCard label="Retraits" value={displayEuro(totalWithdrawals, isPrivacyMode)} note="sorties enregistrées" />
@@ -5202,12 +5218,12 @@ function TransactionsPage({
               </p>
             ) : null}
           </div>
-          <span className="status-pill connected">Journal</span>
+          
         </div>
 
         {transactionsError ? <p className="error-text">{transactionsError}</p> : null}
 
-        <table className="transactions-table">
+        <div className="signature-table-scroll"><table className="transactions-table">
           <thead>
             <tr>
               <th>Date</th>
@@ -5251,7 +5267,7 @@ function TransactionsPage({
               </tr>
             ) : null}
           </tbody>
-        </table>
+        </table></div>
 
         {hasMoreTransactions ? (
           <div className="transaction-load-more">

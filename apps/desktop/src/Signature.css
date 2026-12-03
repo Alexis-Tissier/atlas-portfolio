@@ -1,0 +1,216 @@
+/* Atlas Signature V2 — shared visual system, applied after legacy styles. */
+.app-shell {
+  --sig-bg:#f4f6f8; --sig-panel:#fff; --sig-line:#e4e9ef; --sig-ink:#17243a;
+  --sig-sub:#627185; --sig-blue:#2459ba; --sig-green:#148568; --sig-red:#c34e59;
+  --sig-soft:#edf3fd; --sig-nav:#18263c;
+  --sig-data-font:'Segoe UI',system-ui,sans-serif;
+  font:13px var(--sig-data-font); font-weight:400;
+  font-variant-numeric:tabular-nums; -webkit-font-smoothing:antialiased;
+  background:var(--sig-bg)!important; color:var(--sig-ink); grid-template-columns:196px minmax(0,1fr)!important;
+}
+.app-shell.dark {
+  --sig-bg:#111a28; --sig-panel:#192537; --sig-line:#2c3b50; --sig-ink:#e7edf5;
+  --sig-sub:#a4b2c5; --sig-blue:#8eb7ff; --sig-green:#69c6a9; --sig-red:#f39199;
+  --sig-soft:#263b57; --sig-nav:#101a29;
+}
+body { min-width:1100px!important; }
+.app-shell .sidebar { width:196px!important; min-width:0!important; background:var(--sig-nav)!important; color:#e7edf8!important; padding:34px 22px 24px!important; border:0!important; height:100vh; display:flex; flex-direction:column; position:sticky; top:0; overflow-y:auto; }
+.signature-brand { padding:0 6px 40px; }
+.signature-brand strong { font:400 38px/1 Georgia,'Times New Roman',serif; color:#f4f6fb; letter-spacing:-2px; display:block; }
+.signature-brand small { font-size:9px; color:#a6b6cd; letter-spacing:3.2px; display:block; margin-top:8px; }
+.signature-nav-label { padding:12px 8px 9px; color:#90a2ba; font-size:9px; letter-spacing:1.6px; }
+.app-shell .sidebar .nav { gap:0!important; }
+.app-shell .sidebar .nav-link { height:auto!important; min-height:38px; border-radius:0!important; border:0!important; border-left:2px solid transparent!important; background:transparent!important; color:#b9c7d8!important; padding:10px 9px!important; font-size:13px!important; font-weight:400!important; }
+.app-shell .sidebar .nav-link:hover { color:white!important; background:#ffffff0a!important; }
+.app-shell .sidebar .nav-link.active { border-left-color:#8eb7ff!important; background:transparent!important; box-shadow:none!important; color:#fff!important; font-weight:600!important; }
+.app-shell .sidebar-divider { background:#37465b!important; margin:18px 6px 10px!important; }
+.app-shell .local-data { position:static!important; margin-top:auto!important; padding:20px 6px 0!important; border-top:1px solid #37465b; color:#90a2ba!important; }
+.app-shell .local-data strong,.app-shell .local-data p { color:#a6b6cd!important; font-weight:400; }
+.app-shell .local-data > span { display:none; }
+.app-shell .main { background:var(--sig-bg)!important; min-width:0; }
+.app-shell .topbar { background:var(--sig-bg)!important; border-bottom:1px solid var(--sig-line)!important; height:64px!important; padding:0 42px!important; gap:16px; }
+.app-shell .top-left { gap:8px!important; white-space:nowrap; font-size:12px; color:var(--sig-sub); }
+.app-shell .top-left strong { color:var(--sig-ink)!important; margin:0!important; font-weight:600; }
+.app-shell .top-right { gap:14px!important; min-width:0; }
+.app-shell .topbar-text-toggle { border:0!important; background:transparent!important; border-radius:0!important; color:var(--sig-sub)!important; border-bottom:1px solid var(--sig-line)!important; padding:6px 0!important; white-space:nowrap; font-weight:500!important; }
+.app-shell .page { max-width:1600px!important; padding:34px 42px 42px!important; color:var(--sig-ink); }
+.app-shell .title-block h1 { font:400 43px/1.1 Georgia,'Times New Roman',serif!important; letter-spacing:-1.6px!important; color:var(--sig-ink)!important; margin:8px 0 7px!important; }
+.app-shell .title-block h1::before { content:"ATLAS / GESTION DE PATRIMOINE"; display:block; font:600 10px/1.3 'Segoe UI',system-ui,sans-serif; letter-spacing:1.6px; color:var(--sig-sub); margin-bottom:8px; }
+.app-shell .title-block p,.app-shell .muted,.app-shell .card-header p,.app-shell .transactions-header p { color:var(--sig-sub)!important; font-size:13px; font-weight:400; line-height:1.5; }
+.app-shell .card { border:1px solid var(--sig-line)!important; border-radius:3px!important; box-shadow:none!important; background:var(--sig-panel)!important; color:var(--sig-ink); }
+.app-shell .card h2,.app-shell .page h2 { color:var(--sig-ink)!important; font:600 19px/1.35 var(--sig-data-font)!important; letter-spacing:-.35px!important; }
+.app-shell .card h3 { color:var(--sig-ink)!important; font-weight:600; }
+.app-shell .card-header { align-items:flex-start; gap:14px; }
+.app-shell .positive { color:var(--sig-green)!important; font-weight:600; }
+.app-shell .negative { color:var(--sig-red)!important; font-weight:600; }
+.app-shell .metric-card { padding:19px 21px!important; min-height:0!important; }
+.app-shell .metric-card p { color:var(--sig-sub)!important; font-size:10px!important; text-transform:uppercase; letter-spacing:1.3px; font-weight:600!important; }
+.app-shell .metric-card strong { color:var(--sig-ink)!important; font-size:27px!important; letter-spacing:-.9px; font-weight:650!important; }
+.app-shell .metric-card span { color:var(--sig-sub)!important; font-size:11px!important; }
+.app-shell .transaction-summary-grid { gap:14px!important; }
+.app-shell .signature-summary { display:grid!important; grid-template-columns:1.55fr 1fr 1fr 1fr!important; gap:0!important; border:1px solid var(--sig-line); background:var(--sig-panel); margin-bottom:20px!important; }
+.app-shell .signature-summary .metric-card { border:0!important; border-radius:0!important; border-right:1px solid var(--sig-line)!important; }
+.app-shell .signature-summary .metric-card:nth-child(4n) { border-right:0!important; }
+.app-shell .signature-summary .metric-card:first-child strong { font:600 36px/1.15 var(--sig-data-font)!important; letter-spacing:-1.3px!important; }
+.app-shell .signature-summary .metric-card:nth-child(n+5) { border-top:1px solid var(--sig-line)!important; }
+.app-shell .signature-summary .metric-card:nth-child(n+5) strong { font-size:21px!important; }
+.app-shell .overview-clean-hero h2,.app-shell .big-number,.app-shell .total-card .big-number { font:600 43px/1.15 var(--sig-data-font)!important; color:var(--sig-ink)!important; letter-spacing:-1.5px!important; }
+.app-shell .primary-action { background:var(--sig-blue)!important; color:var(--sig-panel)!important; border-radius:3px!important; font-weight:600!important; }
+.app-shell.dark .primary-action { color:#111a28!important; }
+.app-shell .secondary-action,.app-shell .select-button,.app-shell .atlas-period-switch,.app-shell .atlas-trade-controls > button { border:1px solid var(--sig-line)!important; border-radius:3px!important; color:var(--sig-ink)!important; background:var(--sig-panel)!important; font-weight:500!important; }
+.app-shell .page input:not([type=checkbox]):not([type=radio]):not([type=range]),.app-shell .page select,.app-shell .page textarea { background:var(--sig-panel)!important; color:var(--sig-ink)!important; border-color:var(--sig-line)!important; border-radius:3px!important; }
+.app-shell .page table { font-size:12px; font-variant-numeric:tabular-nums; }
+.app-shell .page table th { color:var(--sig-sub)!important; background:var(--sig-panel)!important; font-size:10px!important; font-weight:600!important; letter-spacing:.35px; border-bottom:1px solid var(--sig-line)!important; padding-top:12px!important; padding-bottom:12px!important; }
+.app-shell .page table td { color:var(--sig-ink); border-bottom:1px solid var(--sig-line)!important; padding-top:13px!important; padding-bottom:13px!important; }
+.app-shell .page table tr:last-child td { border-bottom:0!important; }
+.app-shell .page table td small { color:var(--sig-sub)!important; }
+.app-shell .status-pill { border-radius:3px!important; background:transparent!important; border:1px solid var(--sig-line)!important; font-weight:500!important; color:var(--sig-sub)!important; }
+.app-shell .status-pill.warning,.app-shell .warning-badge { color:#9b7417!important; }
+.app-shell .type-pill { border-radius:3px!important; font-weight:500!important; }
+.app-shell .asset-dot,.app-shell .milestone-icon { display:none!important; }
+.app-shell .attention-line { grid-template-columns:minmax(0,1fr) 12px!important; }
+.app-shell .attention-line > span { display:none!important; }
+.app-shell .donut::after { background:var(--sig-panel)!important; }
+.app-shell .atlas-wealth-chart,.app-shell .atlas-trade-history,.app-shell .atlas-trade-stats { --atlas-chart-blue:var(--sig-blue); --atlas-chart-capital:var(--sig-sub); --atlas-chart-rule:var(--sig-line); --atlas-chart-muted:var(--sig-sub); --atlas-chart-surface:var(--sig-bg); }
+.app-shell .atlas-chart-readout > div:first-child strong { font:600 34px/1.15 var(--sig-data-font); letter-spacing:-1px; }
+.app-shell .atlas-wealth-line { stroke-width:2.2; }
+.app-shell .atlas-wealth-chart svg { max-height:330px; }
+.app-shell .atlas-chart-legend { margin-top:12px; }
+.app-shell .atlas-period-switch button { border-radius:2px; color:var(--sig-sub); }
+.app-shell .atlas-period-switch button[aria-pressed=true] { color:var(--sig-blue)!important; background:var(--sig-soft)!important; }
+.app-shell .atlas-trade-stat-grid { border:0; border-radius:0; background:transparent; gap:0; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); }
+.app-shell .atlas-trade-stat-grid > div { background:transparent; border-bottom:1px solid var(--sig-line); padding:15px 12px; }
+.app-shell .atlas-trade-stat-grid strong { font-size:21px; font-weight:600; }
+.app-shell .atlas-trade-controls input,.app-shell .atlas-trade-controls select,.app-shell .atlas-trade-detail { border-radius:3px!important; }
+.app-shell .atlas-trade-table { margin-top:8px!important; }
+.signature-position-tabs { display:flex; gap:24px; border-bottom:1px solid var(--sig-line); margin:0 0 22px; }
+.signature-position-tabs button { border:0; background:transparent; border-bottom:2px solid transparent; color:var(--sig-sub); padding:9px 3px 12px; cursor:pointer; font:inherit; }
+.signature-position-tabs button[aria-selected=true] { color:var(--sig-blue); border-color:var(--sig-blue); font-weight:600; }
+.signature-price-toggle { background:none; border:0; color:var(--sig-blue); cursor:pointer; padding:5px 0; font:inherit; }
+.signature-table-scroll { overflow-x:auto; }
+.app-shell .performance-engine-grid { gap:20px!important; }
+.app-shell .performance-engine-grid .performance-engine-chart { min-height:0!important; }
+.app-shell .performance-twr-card,.app-shell .performance-flow-card { min-height:0!important; }
+.app-shell .signature-return-chart { width:100%; display:block; margin:12px 0 0; }
+.app-shell .signature-return-chart text { font:12px 'Segoe UI',system-ui,sans-serif; fill:var(--sig-sub); }
+.app-shell .signature-return-chart .sig-grid { stroke:var(--sig-line); stroke-width:1; }
+.app-shell .signature-return-chart .sig-line { fill:none; stroke:var(--sig-blue); stroke-width:2.4; stroke-linejoin:round; stroke-linecap:round; }
+.app-shell .signature-return-chart .sig-dashed { stroke-dasharray:4 5; opacity:.65; }
+.app-shell .signature-return-chart .sig-dot { fill:var(--sig-blue); }
+.signature-history-note { color:var(--sig-sub); font-size:11px; margin:8px 0 0; line-height:1.5; }
+@media(max-width:1250px) { .app-shell .page { padding:26px 24px 36px!important; } .app-shell .topbar { padding:0 24px!important; } .app-shell .signature-summary { grid-template-columns:repeat(4,minmax(0,1fr))!important; } .app-shell .signature-summary .metric-card { padding:15px 12px!important; } .app-shell .metric-card strong { font-size:22px!important; } }
+
+.app-shell .signature-wealth-fill { fill:var(--sig-blue); opacity:.075; }
+.app-shell .atlas-wealth-chart .signature-reconstructed-line { opacity:.78; }
+.app-shell .atlas-chart-legend .signature-reconstructed-key { border-color:var(--sig-blue); opacity:.55; }
+
+/* Signature finish — financial typography and page-specific rhythm. */
+.app-shell .page :is(strong,b,td,th,small,input,select,textarea,button,output) {
+  font-family:var(--sig-data-font)!important;
+  font-variant-numeric:tabular-nums lining-nums!important;
+}
+.app-shell .page svg text { font-family:var(--sig-data-font)!important; font-variant-numeric:tabular-nums lining-nums; }
+.app-shell .page :is(.big-number,.contribution-amount,.metric-card strong,.atlas-chart-readout strong,.atlas-trade-stat-grid strong,.overview-clean-hero h2) { font-family:var(--sig-data-font)!important; font-variant-numeric:tabular-nums lining-nums!important; font-weight:600!important; }
+.app-shell .metric-card strong { font-weight:600!important; letter-spacing:-.75px; }
+.app-shell .signature-summary .metric-card:nth-child(n+5) strong { font-weight:600!important; }
+.app-shell .title-block h1 { font-family:Georgia,'Times New Roman',serif!important; }
+.app-shell .page table td strong,.app-shell .page table td:first-child { font-weight:600; }
+.app-shell .page input,.app-shell .page select { font-weight:400!important; }
+.app-shell .page :is(.transaction-filter-label,.transaction-filter-fields label) { font-weight:600; color:var(--sig-sub); }
+.app-shell .page .card h2 { font-weight:600!important; }
+.app-shell .overview-clean-hero h2 { font-size:43px!important; }
+
+/* Transactions: an intentionally compact working page, not a KPI dashboard. */
+.app-shell .signature-transactions-page { display:flex; flex-direction:column; gap:16px; }
+.app-shell .signature-transactions-page > * { margin-top:0!important; margin-bottom:0!important; }
+.app-shell .signature-transactions-page .title-block p { margin-bottom:0; }
+.app-shell .signature-transactions-page .transaction-filter-card { padding:15px 20px!important; }
+.app-shell .signature-transactions-page .transaction-filter-header { margin-bottom:12px; align-items:center; gap:12px; }
+.app-shell .signature-transactions-page .transaction-filter-header h2 { font-size:16px!important; }
+.app-shell .signature-transactions-page .transaction-filter-header p { font-size:11px; margin:3px 0 0; color:var(--sig-sub); }
+.app-shell .signature-transactions-page .transaction-filter-section { display:flex; align-items:center; gap:14px; }
+.app-shell .signature-transactions-page .transaction-account-chips { gap:5px; }
+.app-shell .signature-transactions-page .transaction-filter-chip { min-height:30px; padding:5px 10px; border-radius:3px; border-color:var(--sig-line); color:var(--sig-ink); background:transparent; }
+.app-shell .signature-transactions-page .transaction-filter-chip strong { font-weight:500; font-size:12px; }
+.app-shell .signature-transactions-page .transaction-filter-chip.active { color:var(--sig-blue); background:var(--sig-soft); border-color:var(--sig-blue); }
+.app-shell .signature-transactions-page .transaction-filter-chip:hover { transform:none; }
+.app-shell .signature-transactions-page .transaction-filter-fields { margin-top:12px; gap:10px; grid-template-columns:minmax(170px,1.3fr) minmax(120px,.65fr) minmax(140px,.7fr); }
+.app-shell .signature-transactions-page .transaction-filter-fields label { gap:4px; }
+.app-shell .signature-transactions-page .transaction-filter-fields input,.app-shell .signature-transactions-page .transaction-filter-fields select { min-height:33px; height:33px; padding:5px 9px; font-size:12px; }
+.app-shell .signature-transactions-page .signature-transaction-metrics { display:grid!important; grid-template-columns:repeat(4,minmax(0,1fr))!important; gap:0!important; border:1px solid var(--sig-line); background:var(--sig-panel); }
+.app-shell .signature-transactions-page .signature-transaction-metrics .metric-card { border:0!important; border-right:1px solid var(--sig-line)!important; padding:12px 16px!important; min-width:0; }
+.app-shell .signature-transactions-page .signature-transaction-metrics .metric-card:nth-child(4n) { border-right:0!important; }
+.app-shell .signature-transactions-page .signature-transaction-metrics .metric-card:nth-child(n+5) { border-top:1px solid var(--sig-line)!important; }
+.app-shell .signature-transactions-page .signature-transaction-metrics .metric-card p { margin:0 0 5px; letter-spacing:.8px; }
+.app-shell .signature-transactions-page .signature-transaction-metrics .metric-card strong { font-size:20px!important; line-height:1.2; overflow-wrap:anywhere; }
+.app-shell .signature-transactions-page .signature-transaction-metrics .metric-card span { margin-top:3px; font-size:10px!important; }
+.app-shell .signature-transactions-page .transactions-card { padding:17px 20px!important; }
+.app-shell .signature-transactions-page .transactions-header p { font-size:11px; margin:4px 0 0; }
+.app-shell .signature-transactions-page table { margin-top:10px; min-width:760px; }
+.app-shell .signature-transactions-page table :is(td,th) { padding-top:9px!important; padding-bottom:9px!important; }
+@media(min-width:1650px) {
+  .app-shell .signature-transactions-page .signature-transaction-metrics { grid-template-columns:repeat(8,minmax(0,1fr))!important; }
+  .app-shell .signature-transactions-page .signature-transaction-metrics .metric-card:nth-child(4) { border-right:1px solid var(--sig-line)!important; }
+  .app-shell .signature-transactions-page .signature-transaction-metrics .metric-card:nth-child(n+5) { border-top:0!important; }
+  .app-shell .signature-transactions-page .signature-transaction-metrics .metric-card { padding:12px!important; }
+  .app-shell .signature-transactions-page .signature-transaction-metrics .metric-card strong { font-size:19px!important; }
+}
+
+/* Performance: exact V2 hierarchy, wealth and attribution in one shared panel. */
+.app-shell .signature-performance-hero { grid-column:1/-1; display:grid; grid-template-columns:minmax(0,2.4fr) minmax(260px,1fr); background:var(--sig-panel); border:1px solid var(--sig-line); border-radius:3px; min-width:0; }
+.app-shell .signature-performance-main,.app-shell .signature-performance-origin { padding:24px 28px; min-width:0; }
+.app-shell .signature-performance-origin { border-left:1px solid var(--sig-line); display:flex; flex-direction:column; min-height:0; }
+.app-shell .signature-performance-hero h2,.app-shell .signature-trade-analysis h2 { font:600 19px/1.35 var(--sig-data-font)!important; color:var(--sig-ink)!important; letter-spacing:-.3px!important; }
+.app-shell .signature-performance-main .card-header { margin-bottom:3px; }
+.app-shell .signature-performance-main .atlas-period-switch { border:0!important; border-bottom:1px solid var(--sig-line)!important; border-radius:0!important; padding:0; gap:4px; flex-wrap:nowrap; }
+.app-shell .signature-performance-main .atlas-period-switch button { background:transparent!important; border-radius:0; border-bottom:2px solid transparent; padding:8px 10px; }
+.app-shell .signature-performance-main .atlas-period-switch button[aria-pressed=true] { border-bottom-color:var(--sig-blue); background:transparent!important; }
+.app-shell .signature-wealth-chart { display:flex; flex-direction:column; padding-top:14px; }
+.app-shell .signature-wealth-chart .atlas-chart-readout { margin:0 0 18px; gap:12px 25px; align-items:end; }
+.app-shell .signature-wealth-chart .atlas-chart-readout > div:first-child { flex-basis:100%; display:flex; flex-direction:column-reverse; gap:4px; }
+.app-shell .signature-wealth-chart .atlas-chart-readout > div:first-child strong { font:600 clamp(35px,3.8vw,57px)/1.1 var(--sig-data-font)!important; letter-spacing:-2px; }
+.app-shell .signature-wealth-chart .atlas-chart-readout > div:not(:first-child) { display:flex; gap:8px; align-items:baseline; }
+.app-shell .signature-wealth-chart .atlas-chart-readout > div:not(:first-child) strong { font-size:14px; font-weight:500!important; letter-spacing:0; }
+.app-shell .signature-hero-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); border-block:1px solid var(--sig-line); margin-bottom:18px; }
+.app-shell .signature-hero-metrics > div { min-width:0; display:grid; gap:5px; padding:13px 15px; border-right:1px solid var(--sig-line); }
+.app-shell .signature-hero-metrics > div:nth-child(2n) { border-right:0; }
+.app-shell .signature-hero-metrics > div:nth-child(n+3) { border-top:1px solid var(--sig-line); }
+.app-shell .signature-hero-metrics small { text-transform:uppercase; font-size:10px; letter-spacing:.8px; color:var(--sig-sub); }
+.app-shell .signature-hero-metrics strong { font-size:23px; font-weight:600; line-height:1.2; letter-spacing:-.6px; }
+.app-shell .signature-hero-metrics > div > span { font-size:10px; color:var(--sig-sub); line-height:1.4; }
+.app-shell .signature-wealth-chart .atlas-chart-legend { order:4; margin-top:8px; }
+.app-shell .signature-wealth-chart .atlas-chart-foot { order:5; margin-top:6px; font-size:11px; }
+.app-shell .signature-wealth-chart svg { order:3; max-height:none; height:auto; width:100%; aspect-ratio:1000/340; }
+.app-shell .signature-result-total { display:grid; gap:8px; margin:8px 0 21px; }
+.app-shell .signature-result-total > span { text-transform:uppercase; font-size:11px; letter-spacing:1.3px; color:var(--sig-sub); }
+.app-shell .signature-result-total strong { font:600 clamp(30px,3vw,43px)/1.1 var(--sig-data-font); letter-spacing:-1.3px; }
+.app-shell .signature-origin-bar { display:flex; height:6px; gap:3px; margin:0 0 16px; }
+.app-shell .signature-origin-bar > span { min-width:0; background:#315c9e; flex-basis:0; }
+.app-shell .signature-origin-bar > span:nth-child(2) { background:#7094c5; }
+.app-shell .signature-origin-bar > span:nth-child(3) { background:#a7bddb; }
+.app-shell .signature-origin-bar > span.signature-origin-loss { background:var(--sig-red); }
+.app-shell .signature-performance-origin .performance-composition-list > div { border-color:var(--sig-line); padding:12px 0; gap:12px; }
+.app-shell .signature-performance-origin .performance-composition-list span { color:var(--sig-sub); font-weight:400; }
+.app-shell .signature-performance-origin .performance-composition-list strong { font-weight:600; white-space:nowrap; }
+.app-shell .signature-performance-origin .performance-composition-total { padding:12px 0!important; background:transparent!important; border-top:1px solid var(--sig-line); border-radius:0; }
+.app-shell .signature-origin-foot { margin:auto 0 0; padding-top:18px; color:var(--sig-sub); font-size:11px; line-height:1.5; }
+.app-shell .signature-trade-analysis { grid-column:1/-1; display:grid; grid-template-columns:minmax(0,1.6fr) minmax(260px,1fr); border-block:1px solid var(--sig-line); padding:20px 0; }
+.app-shell .signature-quality { padding:0 20px 0 0; }
+.app-shell .signature-best-assets { padding:0 0 0 24px; border-left:1px solid var(--sig-line); min-width:0; }
+.app-shell .signature-ranking { margin-top:12px; }
+.app-shell .signature-ranking > div { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; align-items:center; padding:12px 0; border-bottom:1px solid var(--sig-line); }
+.app-shell .signature-ranking > div > div { display:grid; gap:4px; }
+.app-shell .signature-ranking small { color:var(--sig-sub); font-size:11px; }
+.app-shell .signature-ranking-track { display:block; height:3px; background:var(--sig-line); grid-column:1/-1; }
+.app-shell .signature-ranking-track > span { display:block; height:100%; background:var(--sig-blue); }
+.app-shell .signature-ranking-track > .signature-ranking-loss { background:var(--sig-red); }
+@media(min-width:1550px) {
+  .app-shell .signature-hero-metrics { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .app-shell .signature-hero-metrics > div:nth-child(2) { border-right:1px solid var(--sig-line); }
+  .app-shell .signature-hero-metrics > div:nth-child(n+3) { border-top:0; }
+  .app-shell .signature-hero-metrics strong { font-size:22px; }
+}
+@media(max-width:1250px) {
+  .app-shell .signature-performance-main,.app-shell .signature-performance-origin { padding:20px 18px; }
+  .app-shell .signature-performance-hero { grid-template-columns:minmax(0,1.8fr) minmax(250px,1fr); }
+}

@@ -58,6 +58,7 @@ struct DashboardAllocation {
 
 #[derive(Debug, Serialize)]
 struct DashboardSnapshot {
+    reconstructed: bool,
     date: String,
     total_value: f64,
     invested_capital: Option<f64>,
@@ -1731,6 +1732,113 @@ fn get_portfolio_overview() -> Result<Vec<PortfolioOverviewRow>, String> {
 
 // Persist one actual valuation per local calendar day. Never fabricate past
 // market prices or overwrite earlier dates when the application is reopened.
+// Reconstruct only from locally recorded quotes and a reconciled transaction
+// ledger. Existing snapshots are authoritative; this never writes past data.
+fn reconstructed_history(
+    connection: &Connection,
+    selected: &std::collections::HashSet<String>,
+) -> Result<Vec<DashboardSnapshot>, String> {
+    if selected.is_empty() { return Ok(Vec::new()); }
+    let sql = r#"
+    WITH
+    cash_events AS (
+      SELECT date, COALESCE(to_account_id, account_id) AS account_id, amount AS delta FROM transactions WHERE type='deposit'
+      UNION ALL SELECT date, COALESCE(from_account_id, account_id), -amount FROM transactions WHERE type='withdrawal'
+      UNION ALL SELECT date, from_account_id, -amount FROM transactions WHERE type='transfer'
+      UNION ALL SELECT date, to_account_id, amount FROM transactions WHERE type='transfer'
+      UNION ALL SELECT date, account_id, amount FROM transactions WHERE type='opening_cash'
+      UNION ALL SELECT date, COALESCE(account_id,to_account_id), amount FROM transactions WHERE type='dividend'
+      UNION ALL SELECT date, COALESCE(account_id,from_account_id), -amount FROM transactions WHERE type='fee'
+      UNION ALL SELECT date, account_id, -(quantity*price+fees) FROM transactions WHERE type='buy'
+      UNION ALL SELECT date, account_id, quantity*price-fees FROM transactions WHERE type='sell'
+    ),
+    capital_events AS (
+      SELECT date, COALESCE(to_account_id,account_id) AS account_id, amount AS delta FROM transactions WHERE type='deposit'
+      UNION ALL SELECT date, COALESCE(from_account_id,account_id), -amount FROM transactions WHERE type='withdrawal'
+      UNION ALL SELECT date, from_account_id, -amount FROM transactions WHERE type='transfer'
+      UNION ALL SELECT date, to_account_id, amount FROM transactions WHERE type='transfer'
+      UNION ALL SELECT date, account_id, amount FROM transactions WHERE type='opening_cash'
+      UNION ALL SELECT date, account_id, quantity*price FROM transactions WHERE type='opening_position'
+    ),
+    quantity_events AS (
+      SELECT date, account_id, security_id, CASE WHEN type='sell' THEN -quantity ELSE quantity END AS delta
+      FROM transactions WHERE type IN ('buy','sell','opening_position')
+    ),
+    keys AS (
+      SELECT account_id,security_id FROM positions
+      UNION SELECT account_id,security_id FROM quantity_events WHERE account_id IS NOT NULL AND security_id IS NOT NULL
+    ),
+    valid_accounts AS (
+      SELECT a.id FROM accounts a
+      WHERE ABS(a.cash_balance-COALESCE((SELECT SUM(c.delta) FROM cash_events c WHERE c.account_id=a.id),0))<=0.02
+      AND NOT EXISTS (
+        SELECT 1 FROM keys k WHERE k.account_id=a.id AND
+        ABS(COALESCE((SELECT SUM(q.delta) FROM quantity_events q WHERE q.account_id=k.account_id AND q.security_id=k.security_id),0)
+        -COALESCE((SELECT SUM(p.quantity) FROM positions p WHERE p.account_id=k.account_id AND p.security_id=k.security_id),0))>0.000001
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM transactions t WHERE t.account_id=a.id AND t.type IN ('buy','sell','opening_position')
+        AND (t.security_id IS NULL OR t.quantity IS NULL OR t.price IS NULL)
+      )
+    ),
+    dates AS (
+      SELECT date FROM prices WHERE date<date('now','localtime')
+      UNION SELECT date FROM transactions WHERE date<date('now','localtime')
+    ),
+    holdings AS (
+      SELECT d.date,k.account_id,k.security_id,
+        COALESCE((SELECT SUM(q.delta) FROM quantity_events q WHERE q.account_id=k.account_id AND q.security_id=k.security_id AND q.date<=d.date),0) AS qty
+      FROM dates d CROSS JOIN keys k JOIN valid_accounts a ON a.id=k.account_id
+    ),
+    valued AS (
+      SELECT h.date,h.account_id,h.qty,
+        (SELECT p.close_price FROM prices p WHERE p.security_id=h.security_id AND p.date<=h.date
+          AND p.date>=date(h.date,'-4 days') AND p.close_price>0
+          ORDER BY p.date DESC,p.created_at DESC,p.id DESC LIMIT 1) AS quote
+      FROM holdings h WHERE ABS(h.qty)>0.000001
+    ),
+    asset_totals AS (
+      SELECT date,account_id,SUM(qty*quote) AS value,
+        SUM(CASE WHEN quote IS NULL OR qty<0 THEN 1 ELSE 0 END) AS missing
+      FROM valued GROUP BY date,account_id
+    )
+    SELECT d.date,a.id,
+      COALESCE((SELECT SUM(c.delta) FROM cash_events c WHERE c.account_id=a.id AND c.date<=d.date),0)+COALESCE(v.value,0),
+      COALESCE((SELECT SUM(c.delta) FROM capital_events c WHERE c.account_id=a.id AND c.date<=d.date),0)
+    FROM dates d CROSS JOIN valid_accounts a LEFT JOIN asset_totals v ON v.date=d.date AND v.account_id=a.id
+    WHERE COALESCE(v.missing,0)=0
+    ORDER BY d.date,a.id
+    "#;
+    let mut statement = connection.prepare(sql).map_err(|e|format!("Historique local : {e}"))?;
+    let rows = statement.query_map([], |row| Ok((
+        row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,f64>(2)?,row.get::<_,f64>(3)?
+    ))).map_err(|e|format!("Lecture historique local : {e}"))?;
+    let mut by_date = std::collections::BTreeMap::<String,(f64,f64,usize)>::new();
+    for row in rows {
+        let (date,id,value,capital)=row.map_err(|e|format!("Conversion historique local : {e}"))?;
+        if !selected.contains(&id) { continue; }
+        let entry=by_date.entry(date).or_insert((0.0,0.0,0));
+        entry.0+=value; entry.1+=capital; entry.2+=1;
+    }
+    Ok(by_date.into_iter().filter_map(|(date,(value,capital,count))|{
+        if count!=selected.len() || !value.is_finite() || !capital.is_finite() || (value.abs()<0.000001 && capital.abs()<0.000001) { return None; }
+        let gain=value-capital;
+        Some(DashboardSnapshot { date,total_value:value,invested_capital:Some(capital),performance_amount:Some(gain),
+            performance_percent:if capital>0.000001 {Some(gain/capital*100.0)}else{None}, reconstructed:true })
+    }).collect())
+}
+
+fn fill_missing_history(connection:&Connection, selected:&std::collections::HashSet<String>, snapshots:&mut Vec<DashboardSnapshot>) {
+    match reconstructed_history(connection,selected) {
+        Ok(history) => {
+            let existing=snapshots.iter().map(|p|p.date.clone()).collect::<std::collections::HashSet<_>>();
+            snapshots.extend(history.into_iter().filter(|p|!existing.contains(&p.date)));
+            snapshots.sort_by(|a,b|a.date.cmp(&b.date));
+        }
+        Err(error)=>eprintln!("Historique non reconstitué : {error}"),
+    }
+}
+
 fn record_current_snapshots(
     connection: &Connection,
     accounts: &[DbAccount],
@@ -2044,6 +2152,7 @@ fn get_dashboard_data() -> Result<DashboardData, String> {
     let snapshot_rows = snapshot_statement
         .query_map([], |row| {
             Ok(DashboardSnapshot {
+                reconstructed: false,
                 date: row.get(0)?,
                 total_value: row.get(1)?,
                 invested_capital: row.get(2)?,
@@ -2058,6 +2167,9 @@ fn get_dashboard_data() -> Result<DashboardData, String> {
     for row in snapshot_rows {
         snapshots.push(row.map_err(|error| format!("Erreur conversion snapshot : {error}"))?);
     }
+
+    let selected_ids = accounts.iter().filter(|a|a.include_in_net_worth).map(|a|a.id.clone()).collect::<std::collections::HashSet<_>>();
+    fill_missing_history(&connection,&selected_ids,&mut snapshots);
 
     Ok(DashboardData {
         summary: DashboardSummary {
@@ -2362,7 +2474,7 @@ fn get_scoped_dashboard_data(account_ids: Vec<String>) -> Result<DashboardData, 
         })
         .collect::<Vec<_>>();
 
-    let mut snapshots_by_date = std::collections::BTreeMap::<String, (f64, f64)>::new();
+    let mut snapshots_by_date = std::collections::BTreeMap::<String, (f64, f64, usize)>::new();
 
     {
         let mut statement = connection
@@ -2394,15 +2506,17 @@ fn get_scoped_dashboard_data(account_ids: Vec<String>) -> Result<DashboardData, 
                 continue;
             }
 
-            let entry = snapshots_by_date.entry(date).or_insert((0.0, 0.0));
+            let entry = snapshots_by_date.entry(date).or_insert((0.0, 0.0, 0));
             entry.0 += total_value;
             entry.1 += invested_capital;
+            entry.2 += 1;
         }
     }
 
-    let snapshots = snapshots_by_date
+    let mut snapshots = snapshots_by_date
         .into_iter()
-        .map(|(date, (total_value, invested_capital))| {
+        .filter(|(_, (_, _, count))| *count == selected_account_ids.len())
+        .map(|(date, (total_value, invested_capital, _))| {
             let performance_amount = total_value - invested_capital;
             let performance_percent = if invested_capital.abs() > 0.000001 {
                 (performance_amount / invested_capital) * 100.0
@@ -2411,6 +2525,7 @@ fn get_scoped_dashboard_data(account_ids: Vec<String>) -> Result<DashboardData, 
             };
 
             DashboardSnapshot {
+                reconstructed: false,
                 date,
                 total_value,
                 invested_capital: Some(invested_capital),
@@ -2419,6 +2534,8 @@ fn get_scoped_dashboard_data(account_ids: Vec<String>) -> Result<DashboardData, 
             }
         })
         .collect::<Vec<_>>();
+
+    fill_missing_history(&connection,&selected_account_ids,&mut snapshots);
 
     Ok(DashboardData {
         summary: DashboardSummary {
@@ -3350,6 +3467,10 @@ fn update_open_position_prices() -> Result<PriceUpdateSummary, String> {
                 });
             }
         }
+    }
+
+    if let (Ok(accounts), Ok(positions)) = (read_accounts(&connection), read_raw_positions(&connection)) {
+        if let Err(error)=record_current_snapshots(&connection,&accounts,&positions) { eprintln!("Snapshot après cours : {error}"); }
     }
 
     let updated_at = connection
@@ -4977,4 +5098,31 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod signature_history_tests {
+    use super::*;
+    #[test]
+    fn history_recovers_quotes_without_overwriting_saved_snapshots() {
+        let c=Connection::open_in_memory().unwrap();
+        c.execute_batch(INITIAL_SCHEMA).unwrap();
+        c.execute_batch("
+          INSERT INTO accounts(id,name,type,cash_balance) VALUES('pea','PEA','pea',0);
+          INSERT INTO securities(id,name,ticker,asset_class) VALUES('s','Test','T','Actions');
+          INSERT INTO positions(id,account_id,security_id,quantity,average_price,current_price) VALUES('p','pea','s',1,100,120);
+          INSERT INTO transactions(id,date,type,to_account_id,amount) VALUES('d','2025-01-01','deposit','pea',100);
+          INSERT INTO transactions(id,date,type,account_id,security_id,quantity,price,amount) VALUES('b','2025-01-01','buy','pea','s',1,100,100);
+          INSERT INTO prices(security_id,date,close_price) VALUES('s','2025-01-01',100),('s','2025-02-01',110),('s','2025-03-01',120);
+        ").unwrap();
+        let ids=std::collections::HashSet::from(["pea".to_string()]);
+        let mut saved=vec![DashboardSnapshot{date:"2025-01-01".into(),total_value:101.0,invested_capital:Some(100.0),performance_amount:Some(1.0),performance_percent:Some(1.0),reconstructed:false}];
+        fill_missing_history(&c,&ids,&mut saved);
+        assert_eq!(saved.len(),3);
+        assert_eq!(saved[0].total_value,101.0);
+        assert_eq!(saved[1].total_value,110.0);
+        assert!(saved[1].reconstructed);
+        c.execute("UPDATE accounts SET cash_balance=50",[]).unwrap();
+        assert!(reconstructed_history(&c,&ids).unwrap().is_empty());
+    }
 }
