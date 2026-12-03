@@ -7702,3 +7702,9 @@ td:first-child { color: #374151; font-weight: 600; }
 .atlas-trade-detail th, .atlas-trade-detail td { padding: 10px 8px; font-size: 12px; border-bottom: 1px solid var(--atlas-chart-rule); }
 .atlas-trade-detail tr:last-child td { border-bottom: none; }
 @media (max-width: 800px) { .atlas-chart-readout strong { font-size: 18px; } .atlas-trade-stat-grid { grid-template-columns: repeat(auto-fit,minmax(130px,1fr)); } }
+
+/* Release 0.1.7: visual spacing and optional capital reference */
+.positions-table-card + .atlas-trade-history { margin-top: 20px; }
+.atlas-trade-controls + .performance-engine-table-scroll { margin-top: 4px; }
+.atlas-capital-toggle { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+.atlas-capital-toggle input { accent-color: var(--atlas-chart-blue); margin: 0; }
