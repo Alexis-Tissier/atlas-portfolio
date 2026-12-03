@@ -1139,23 +1139,34 @@ fn historical_fx_rate(rates:&std::collections::BTreeMap<String,f64>,date:&str) -
 }
 
 fn fetch_usd_eur_history() -> Result<std::collections::BTreeMap<String,f64>,String> {
-    let history=fetch_history_from_yahoo_symbol("USDEUR=X","BACKFILL")?;
-    if history.currency!="EUR" {return Err("Devise du taux USD/EUR inattendue".into());}
+    let (history,inverse)=match fetch_history_from_yahoo_symbol("USDEUR=X","BACKFILL") {
+        Ok(h) if h.currency=="EUR"=>(h,false),
+        _=>{let h=fetch_history_from_yahoo_symbol("EURUSD=X","BACKFILL")?;
+            if h.currency!="USD" {return Err("Devise du taux USD/EUR inattendue".into());}
+            (h,true)}
+    };
     let conn=Connection::open_in_memory().map_err(|e|e.to_string())?;
     let mut rates=std::collections::BTreeMap::new();
     for p in history.points {
         if p.close.is_finite() && p.close>0.0 {
             let date:String=conn.query_row("SELECT date(?1,'unixepoch')",[p.timestamp],|r|r.get(0)).map_err(|e|e.to_string())?;
-            rates.insert(date,p.close);
+            rates.insert(date,if inverse {1.0/p.close} else {p.close});
         }
     }
     Ok(rates)
 }
 
 fn current_usd_eur_rate() -> Result<f64,String> {
-    let (rate,currency)=fetch_latest_price_from_yahoo("USDEUR=X")?;
-    if currency!="EUR" || !rate.is_finite() || rate<=0.0 {return Err("Taux USD/EUR invalide".into());}
-    Ok(rate)
+    if let Ok((rate,currency))=fetch_latest_price_from_yahoo("USDEUR=X") {
+        if currency=="EUR" && rate.is_finite() && rate>0.0 {return Ok(rate);}
+    }
+    if let Ok((rate,currency))=fetch_latest_price_from_yahoo("EURUSD=X") {
+        if currency=="USD" && rate.is_finite() && rate>0.0 {return Ok(1.0/rate);}
+    }
+    let rates=fetch_usd_eur_history()?;
+    let c=Connection::open_in_memory().map_err(|e|e.to_string())?;
+    let today:String=c.query_row("SELECT date('now','localtime')",[],|r|r.get(0)).map_err(|e|e.to_string())?;
+    historical_fx_rate(&rates,&today).map(|fx|fx.rate).ok_or_else(||"Taux USD/EUR récent indisponible".into())
 }
 
 #[tauri::command]
