@@ -1729,11 +1729,75 @@ fn get_portfolio_overview() -> Result<Vec<PortfolioOverviewRow>, String> {
     Ok(overview)
 }
 
+// Persist one actual valuation per local calendar day. Never fabricate past
+// market prices or overwrite earlier dates when the application is reopened.
+fn record_current_snapshots(
+    connection: &Connection,
+    accounts: &[DbAccount],
+    positions: &[RawPosition],
+) -> Result<(), String> {
+    let tx = connection.unchecked_transaction()
+        .map_err(|error| format!("Erreur ouverture snapshot : {error}"))?;
+    let date: String = tx.query_row("SELECT date('now', 'localtime')", [], |row| row.get(0))
+        .map_err(|error| format!("Erreur date snapshot : {error}"))?;
+    let mut total = 0.0;
+    let mut capital = 0.0;
+    for account in accounts {
+        let value = account.cash_balance + positions.iter()
+            .filter(|position| position.account_id == account.id)
+            .map(|position| position.value)
+            .sum::<f64>();
+        let invested: f64 = tx.query_row(
+            "SELECT COALESCE(SUM(CASE
+                WHEN type = 'opening_cash' AND account_id = ?1 THEN amount
+                WHEN type = 'opening_position' AND account_id = ?1 THEN COALESCE(quantity, 0) * COALESCE(price, 0)
+                WHEN type = 'deposit' AND COALESCE(to_account_id, account_id) = ?1 THEN amount
+                WHEN type = 'withdrawal' AND COALESCE(from_account_id, account_id) = ?1 THEN -amount
+                WHEN type = 'transfer' THEN
+                    CASE WHEN to_account_id = ?1 THEN amount ELSE 0 END
+                    - CASE WHEN from_account_id = ?1 THEN amount ELSE 0 END
+                ELSE 0 END), 0.0) FROM transactions WHERE date <= ?2",
+            params![&account.id, &date],
+            |row| row.get(0),
+        ).map_err(|error| format!("Erreur calcul apports snapshot : {error}"))?;
+        let gain = value - invested;
+        let percent = if invested > 0.000001 { gain / invested * 100.0 } else { 0.0 };
+        tx.execute(
+            "INSERT INTO account_snapshots (account_id, date, total_value, invested_capital, performance_amount, performance_percent)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(account_id, date) DO UPDATE SET total_value = excluded.total_value,
+               invested_capital = excluded.invested_capital, performance_amount = excluded.performance_amount,
+               performance_percent = excluded.performance_percent",
+            params![&account.id, &date, value, invested, gain, percent],
+        ).map_err(|error| format!("Erreur sauvegarde snapshot compte : {error}"))?;
+        if account.include_in_net_worth {
+            total += value;
+            capital += invested;
+        }
+    }
+    let gain = total - capital;
+    let percent = if capital > 0.000001 { gain / capital * 100.0 } else { 0.0 };
+    tx.execute(
+        "INSERT INTO portfolio_snapshots (date, total_value, invested_capital, performance_amount, performance_percent)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(date) DO UPDATE SET total_value = excluded.total_value,
+           invested_capital = excluded.invested_capital, performance_amount = excluded.performance_amount,
+           performance_percent = excluded.performance_percent",
+        params![&date, total, capital, gain, percent],
+    ).map_err(|error| format!("Erreur sauvegarde snapshot global : {error}"))?;
+    tx.commit().map_err(|error| format!("Erreur validation snapshot : {error}"))?;
+    Ok(())
+}
+
 #[tauri::command]
 fn get_dashboard_data() -> Result<DashboardData, String> {
     let connection = open_database()?;
     let accounts = read_accounts(&connection)?;
     let raw_positions = read_raw_positions(&connection)?;
+    if let Err(error) = record_current_snapshots(&connection, &accounts, &raw_positions) {
+        eprintln!("Snapshot non enregistré : {error}");
+    }
+
 
     let cash_total = accounts
         .iter()
@@ -2020,6 +2084,10 @@ fn get_scoped_dashboard_data(account_ids: Vec<String>) -> Result<DashboardData, 
     let connection = open_database()?;
     let all_accounts = read_accounts(&connection)?;
     let raw_positions = read_raw_positions(&connection)?;
+    if let Err(error) = record_current_snapshots(&connection, &all_accounts, &raw_positions) {
+        eprintln!("Snapshot non enregistré : {error}");
+    }
+
 
     let known_account_ids = all_accounts
         .iter()
@@ -2397,7 +2465,7 @@ fn get_transactions() -> Result<Vec<DbTransaction>, String> {
             LEFT JOIN accounts from_account ON from_account.id = t.from_account_id
             LEFT JOIN accounts to_account ON to_account.id = t.to_account_id
             LEFT JOIN securities s ON s.id = t.security_id
-            ORDER BY t.date DESC, t.created_at DESC
+            ORDER BY t.date DESC, t.created_at DESC, t.id DESC
             ",
         )
         .map_err(|error| format!("Erreur SQL transactions : {error}"))?;
