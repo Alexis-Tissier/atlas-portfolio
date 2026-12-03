@@ -4258,61 +4258,14 @@ function PerformancePage({
 
       
 
-      <div className="transaction-summary-grid performance-engine-summary signature-summary">
-        <MetricCard
-          label="Patrimoine actuel"
-          value={displayEuro(summary.total, isPrivacyMode)}
-          note="positions au cours actuel + cash"
-        />
-        <MetricCard
-          label="Apports nets"
-          value={displayEuro(ledger.netContributions, isPrivacyMode)}
-          note="ouvertures + dépôts − retraits"
-        />
-        <MetricCard
-          label="Gain total"
-          value={displayEuro(ledger.totalGain, isPrivacyMode)}
-          note={formatSignedPercent(ledger.totalGainPercent)}
-        />
-        <MetricCard
-          label="Rendement TWR"
-          value={twr.percent===null?"—":formatSignedPercent(twr.percent)}
-          note={twr.estimated||snapshots.some(p=>p.reconstructed)?"estimation liée · historique reconstitué ou flux":"lié · convention fin de journée"}
-        />
-        <MetricCard
-          label="Plus-value latente"
-          value={displayEuro(ledger.unrealizedGain, isPrivacyMode)}
-          note="positions encore ouvertes"
-        />
-        <MetricCard
-          label="Plus-value réalisée"
-          value={displayEuro(ledger.realizedGain, isPrivacyMode)}
-          note="ventes nettes des coûts connus"
-        />
-        <MetricCard
-          label="Dividendes"
-          value={displayEuro(ledger.dividends, isPrivacyMode)}
-          note="revenus encaissés"
-        />
-        <MetricCard
-          label="Rendement personnel (XIRR)"
-          value={xirrText}
-          note="annualisé selon les flux"
-        />
-        <MetricCard
-          label="Frais enregistrés"
-          value={displayEuro(ledger.totalFees, isPrivacyMode)}
-          note="ordres + frais autonomes"
-        />
-      </div>
-
       <div className="performance-engine-grid">
-        <article className="card performance-chart-card performance-engine-chart">
+        <div className="signature-performance-hero">
+        <article className="signature-performance-main">
           <div className="card-header">
             <div>
-              <h2>Patrimoine dans le temps</h2>
+              <h2>Valeur du portefeuille</h2>
               <p className="muted">
-                Valorisation réelle et apports nets · les périodes sans mesure restent visibles.
+                Historique des valorisations
               </p>
             </div>
             <div className="atlas-period-switch" aria-label="Période">
@@ -4327,29 +4280,36 @@ function PerformancePage({
             netContributions={ledger.netContributions}
             flows={ledger.externalFlows}
             isPrivacyMode={isPrivacyMode}
+            signatureMetrics={[
+              {label:"Gain total",value:displayEuro(ledger.totalGain,isPrivacyMode),note:formatSignedPercent(ledger.totalGainPercent)+" depuis l’ouverture",tone:ledger.totalGain>=0?"positive":"negative"},
+              {label:"Rendement annualisé",value:xirrText,note:"XIRR · flux pris en compte"},
+              {label:"Rendement TWR",value:twr.percent===null?"—":formatSignedPercent(twr.percent),note:twr.estimated||snapshots.some(p=>p.reconstructed)?"Rendement lié estimé":"Rendement lié non annualisé",tone:twr.percent===null?"":twr.percent>=0?"positive":"negative"},
+              {label:"Plus-value réalisée",value:displayEuro(ledger.realizedGain,isPrivacyMode),note:"Net des frais d’ordres",tone:ledger.realizedGain>=0?"positive":"negative"},
+            ]}
           />
         </article>
 
-        <article className="card performance-composition-card">
+        <article className="signature-performance-origin performance-composition-card">
           <div className="card-header performance-section-header">
             <div>
-              <h2>Origine de la performance</h2>
+              <h2>Origine des gains</h2>
               <p className="muted">
-                Les frais d’ordres sont déjà intégrés au PRU et aux ventes.
-                Les frais autonomes sont déduits séparément.
+                Décomposition du résultat
               </p>
             </div>
           </div>
 
+          <div className="signature-result-total"><span>Résultat net</span><strong className={ledger.totalGain>=0?"positive":"negative"}>{displayEuro(ledger.totalGain,isPrivacyMode)}</strong></div>
+          <div className="signature-origin-bar" aria-hidden="true">{[ledger.realizedGain,ledger.unrealizedGain,ledger.dividends,-ledger.standaloneFees].map((value,index)=>Math.abs(value)>0?<span key={index} style={{flexGrow:Math.abs(value)}} className={value<0?"signature-origin-loss":""}/>:null)}</div>
           <div className="performance-composition-list">
             <div>
-              <span>Latent</span>
+              <span>Plus-value latente</span>
               <strong className={ledger.unrealizedGain >= 0 ? "positive" : "negative"}>
                 {displayEuro(ledger.unrealizedGain, isPrivacyMode)}
               </strong>
             </div>
             <div>
-              <span>Réalisé</span>
+              <span>Plus-value réalisée</span>
               <strong className={ledger.realizedGain >= 0 ? "positive" : "negative"}>
                 {displayEuro(ledger.realizedGain, isPrivacyMode)}
               </strong>
@@ -4366,6 +4326,7 @@ function PerformancePage({
                 − {displayEuro(ledger.standaloneFees, isPrivacyMode)}
               </strong>
             </div>
+            <div><span>Frais enregistrés (dont frais d’ordres)</span><strong>{displayEuro(ledger.totalFees,isPrivacyMode)}</strong></div>
             <div className="performance-composition-total">
               <span>Performance expliquée</span>
               <strong className={ledger.explainedGain >= 0 ? "positive" : "negative"}>
@@ -4386,7 +4347,21 @@ function PerformancePage({
               Le gain total est cohérent avec les opérations enregistrées.
             </p>
           )}
+          <p className="signature-origin-foot">Les frais d’ordres sont déjà déduits des plus-values. Les frais autonomes ne sont déduits qu’une fois.</p>
         </article>
+        </div>
+
+        <div className="signature-trade-analysis">
+        <article className="atlas-trade-stats signature-quality">
+          <div className="card-header"><div><h2>Qualité des trades</h2><p className="muted">Statistiques sur les cycles clôturés avec coût connu, hors dividendes.</p></div><strong>{tradeStats.verified} / {tradeStats.closed} analysables</strong></div>
+          <TradeStatistics stats={tradeStats} isPrivacyMode={isPrivacyMode} />
+          {ledger.tradeHistory.issues > 0 ? <p className="performance-engine-warning">{ledger.tradeHistory.issues} anomalie(s) dans l’historique. Les résultats incertains sont exclus des statistiques ; une vente sans coût connu n’est pas assimilée à un bénéfice.</p> : null}
+        </article>
+          <article className="signature-best-assets">
+            <div className="card-header"><div><h2>Meilleurs actifs</h2><p className="muted">Classement par gain net connu · trades ouverts et clôturés.</p></div></div>
+            <SignatureBestAssets trades={ledger.tradeHistory.trades} isPrivacyMode={isPrivacyMode} />
+          </article>
+        </div>
 
         <article className="card performance-card performance-twr-card">
           <div className="card-header">
@@ -4419,11 +4394,7 @@ function PerformancePage({
           />
         </article>
 
-        <article className="card atlas-trade-stats performance-engine-chart">
-          <div className="card-header"><div><h2>Analyse des trades</h2><p className="muted">Statistiques sur les cycles clôturés avec coût connu, hors dividendes.</p></div><strong>{tradeStats.verified} / {tradeStats.closed} analysables</strong></div>
-          <TradeStatistics stats={tradeStats} isPrivacyMode={isPrivacyMode} />
-          {ledger.tradeHistory.issues > 0 ? <p className="performance-engine-warning">{ledger.tradeHistory.issues} anomalie(s) dans l’historique. Les résultats incertains sont exclus des statistiques ; une vente sans coût connu n’est pas assimilée à un bénéfice.</p> : null}
-        </article>
+
 
       </div>
 
@@ -4614,6 +4585,7 @@ function PortfolioChart({
   snapshots,
   netContributions,
   flows,
+  signatureMetrics,
 }: {
   currentTotal: number;
   isPrivacyMode: boolean;
@@ -4621,6 +4593,7 @@ function PortfolioChart({
   snapshots: DashboardData["snapshots"];
   netContributions?: number;
   flows?: DatedCashFlow[];
+  signatureMetrics?: {label:string;value:string;note:string;tone?:string}[];
 }) {
   const [hoverDate, setHoverDate] = useState<number | null>(null);
   const [showCapital, setShowCapital] = useState(false);
@@ -4675,12 +4648,13 @@ function PortfolioChart({
   const ticks = monthTicks.length ? monthTicks.filter((_,i)=>i%Math.max(1,Math.ceil(monthTicks.length/12))===0) : [start,todayMs];
   const selected = hoverDate === null ? data[data.length-1] : data.reduce((best,p)=>Math.abs(p.time-hoverDate)<Math.abs(best.time-hoverDate)?p:best,data[0]);
   const selectedCapital = flows ? [...cash.entries()].filter(([time]) => time<=selected.time).reduce((sum,[,amount])=>sum+amount,0) : null;
-  return <div className="atlas-wealth-chart">
+  return <div className={signatureMetrics?"atlas-wealth-chart signature-wealth-chart":"atlas-wealth-chart"}>
     <div className="atlas-chart-readout">
       <div><small>{selected.time === todayMs ? "Aujourd’hui" : formatDate(selected.date)}{selected.reconstructed?" · reconstitué":""}</small><strong>{displayEuro(selected.value,isPrivacyMode)}</strong></div>
       {selectedCapital !== null ? <div><small>Apports nets</small><strong>{displayEuro(selectedCapital,isPrivacyMode)}</strong></div> : null}
       {selectedCapital !== null ? <div><small>Gain</small><strong className={selected.value-selectedCapital>=0?"positive":"negative"}>{displayEuro(selected.value-selectedCapital,isPrivacyMode)}</strong></div> : null}
     </div>
+    {signatureMetrics?<div className="signature-hero-metrics">{signatureMetrics.map(m=><div key={m.label}><small>{m.label}</small><strong className={m.tone}>{m.value}</strong><span>{m.note}</span></div>)}</div>:null}
     <div className="atlas-chart-legend"><span><i className="atlas-wealth-key"/> Patrimoine</span>{flows ? <label className="atlas-capital-toggle"><input type="checkbox" checked={showCapital} onChange={event=>setShowCapital(event.target.checked)}/><i className="atlas-capital-key"/> Apports nets</label>:null}{reconstructedCount>0?<span><i className="signature-reconstructed-key"/> Reconstitué</span>:null}{gaps>0?<span><i className="atlas-gap-key"/> Historique manquant</span>:null}</div>
     <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Évolution du patrimoine selon les dates réelles" onMouseLeave={()=>setHoverDate(null)} onMouseMove={event=>{
       const svg=event.currentTarget;
@@ -4718,6 +4692,19 @@ function SignatureReturnChart({data}:{data:PerformanceSeriesPoint[]}) {
   <circle className="sig-dot" cx={x(rows[rows.length-1].date)} cy={y(rows[rows.length-1].value)} r="4"/>
   {hover!==null?<g><line className="sig-grid" x1={x(selected.date)} x2={x(selected.date)} y1={top} y2={bottom}/><circle className="sig-dot" cx={x(selected.date)} cy={y(selected.value)} r="4"/></g>:null}
   </svg><p className="signature-history-note">{formatDate(selected.date)} · <strong>{formatSignedPercent(selected.value)}</strong> · pointillés : intervalle sans mesure</p></div>;
+}
+
+function SignatureBestAssets({trades,isPrivacyMode}:{trades:Trade[];isPrivacyMode:boolean}) {
+  const groups=new Map<string,{name:string;gain:number;count:number}>();
+  for(const trade of trades) {
+    const gain=tradeResult(trade);
+    if(gain===null)continue;
+    const previous=groups.get(trade.securityId)??{name:trade.asset,gain:0,count:0};
+    previous.gain+=gain;previous.count++;groups.set(trade.securityId,previous);
+  }
+  const rows=[...groups.entries()].sort((a,b)=>b[1].gain-a[1].gain).slice(0,5);
+  const max=Math.max(1,...rows.map(([,r])=>Math.abs(r.gain)));
+  return rows.length?<div className="signature-ranking">{rows.map(([key,r])=><div key={key}><div><strong>{r.name}</strong><small>{r.count} trade(s)</small></div><strong className={r.gain>=0?"positive":"negative"}>{displayEuro(r.gain,isPrivacyMode)}</strong><span className="signature-ranking-track"><span className={r.gain<0?"signature-ranking-loss":""} style={{width:`${Math.abs(r.gain)/max*100}%`}}/></span></div>)}</div>:<p className="muted">Aucun trade avec résultat exploitable.</p>;
 }
 
 function TradeStatistics({stats,isPrivacyMode}:{stats:ReturnType<typeof summarizeTrades>;isPrivacyMode:boolean}) {
@@ -5089,7 +5076,7 @@ function TransactionsPage({
     .reduce((sum, transaction) => sum + transaction.amount, 0);
 
   return (
-    <section className="page">
+    <section className="page signature-transactions-page">
       <div className="title-block page-title-row">
         <div>
           <h1>Transactions</h1>
@@ -5123,10 +5110,10 @@ function TransactionsPage({
       <article className="card transaction-filter-card">
         <div className="transaction-filter-header">
           <div>
-            <h2>Filtrer les transactions</h2>
+            <h2>Filtres</h2>
             <p>
               {filteredTransactions.length} résultat(s) · {accountFilterSummary}.
-              Clique sur plusieurs comptes pour les combiner.
+              Sélection multiple possible.
             </p>
           </div>
 
@@ -5159,7 +5146,7 @@ function TransactionsPage({
                 type="button"
               >
                 <strong>{account.name}</strong>
-                <small>{labelForAccountType(account.account_type)}</small>
+                
               </button>
             ))}
           </div>
@@ -5207,7 +5194,7 @@ function TransactionsPage({
         </div>
       </article>
 
-      <div className="transaction-summary-grid">
+      <div className="transaction-summary-grid signature-transaction-metrics">
         <MetricCard label="Transactions" value={String(filteredTransactions.length)} note={accountFilterSummary} />
         <MetricCard label="Dépôts" value={displayEuro(totalDeposits, isPrivacyMode)} note="apports entrants" />
         <MetricCard label="Retraits" value={displayEuro(totalWithdrawals, isPrivacyMode)} note="sorties enregistrées" />
@@ -5231,12 +5218,12 @@ function TransactionsPage({
               </p>
             ) : null}
           </div>
-          <span className="status-pill connected">Journal</span>
+          
         </div>
 
         {transactionsError ? <p className="error-text">{transactionsError}</p> : null}
 
-        <table className="transactions-table">
+        <div className="signature-table-scroll"><table className="transactions-table">
           <thead>
             <tr>
               <th>Date</th>
@@ -5280,7 +5267,7 @@ function TransactionsPage({
               </tr>
             ) : null}
           </tbody>
-        </table>
+        </table></div>
 
         {hasMoreTransactions ? (
           <div className="transaction-load-more">
