@@ -4277,7 +4277,7 @@ function PerformancePage({
         <MetricCard
           label="Rendement TWR"
           value={twr.percent===null?"—":formatSignedPercent(twr.percent)}
-          note={twr.estimated?"estimation liée · flux intermédiaires":"lié · convention fin de journée"}
+          note={twr.estimated||snapshots.some(p=>p.reconstructed)?"estimation liée · historique reconstitué ou flux":"lié · convention fin de journée"}
         />
         <MetricCard
           label="Plus-value latente"
@@ -4394,7 +4394,7 @@ function PerformancePage({
             <strong className={twr.percent===null?"":twr.percent>=0?"positive":"negative"}>{twr.percent===null?"—":formatSignedPercent(twr.percent)}</strong>
           </div>
           <SignatureReturnChart data={twr.series} />
-          <p className="signature-history-note">{twr.unavailable?"Calcul interrompu : capital nul ou flux incompatibles.":twr.estimated?"Estimation Modified Dietz sur les intervalles sans valorisation à la date des flux.":"Convention de flux en fin de journée ; rendement non annualisé."} {twr.gaps>0?` ${twr.gaps} intervalle(s) de plus de 7 jours sans mesure.`:""} Base 0 % à la première valorisation positive.</p>
+          <p className="signature-history-note">{twr.unavailable?"Calcul interrompu : capital nul ou flux incompatibles.":twr.estimated?"Estimation Modified Dietz sur les intervalles sans valorisation à la date des flux.":"Convention de flux en fin de journée ; rendement non annualisé."} {twr.gaps>0?` ${twr.gaps} intervalle(s) de plus de 7 jours sans mesure.`:""} Base 0 % à la première valorisation positive. {snapshots.some(p=>p.reconstructed)?"Certaines valorisations sont reconstituées à partir des cours locaux.":""}</p>
         </article>
         <article className="card performance-card">
           <div className="card-header"><div><h2>Gain sur apports nets</h2><p className="muted">Gain divisé par les apports nets ; distinct du TWR.</p></div><strong>{formatSignedPercent(performanceAnalytics.returnPercent)}</strong></div>
@@ -4628,13 +4628,13 @@ function PortfolioChart({
   const today = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0") + "-" + String(now.getDate()).padStart(2, "0");
   const todayMs = Date.parse(today);
   const day = 86400000;
-  const byDate = new Map<number, number>();
+  const byDate = new Map<number, {value:number; reconstructed:boolean}>();
   for (const snapshot of snapshots) {
     const time = parseChartTimestamp(snapshot.date);
-    if (time !== null && time <= todayMs && Number.isFinite(snapshot.total_value)) byDate.set(time, snapshot.total_value);
+    if (time !== null && time <= todayMs && Number.isFinite(snapshot.total_value)) byDate.set(time, {value:snapshot.total_value,reconstructed:!!snapshot.reconstructed});
   }
-  byDate.set(todayMs, currentTotal);
-  const all = [...byDate.entries()].sort((a,b) => a[0]-b[0]).map(([time,value]) => ({ date: new Date(time).toISOString().slice(0,10), value, time }));
+  byDate.set(todayMs, {value:currentTotal,reconstructed:false});
+  const all = [...byDate.entries()].sort((a,b) => a[0]-b[0]).map(([time,point]) => ({ date: new Date(time).toISOString().slice(0,10), ...point, time }));
   const days = chartPeriodDays(period);
   const start = days ? todayMs - days * day : Math.min(all[0].time, todayMs - day, ...(flows ?? []).map(f => Date.parse(f.date.toISOString().slice(0,10))));
   const data = all.filter(p => p.time >= start);
@@ -4662,7 +4662,8 @@ function PortfolioChart({
   const x = (time:number) => left + (time-start)/Math.max(todayMs-start,day)*(right-left);
   const y = (value:number) => top + (scale.max-value)/Math.max(scale.max-scale.min, 0.000001)*(bottom-top);
   const path = (points: {time:number;value:number}[]) => points.map((p,i)=>(i?"L":"M")+x(p.time)+" "+y(p.value)).join(" ");
-  const gaps = data.slice(1).filter((p,i) => p.time-data[i].time>45*day).length;
+  const gaps = data.slice(1).filter((p,i) => p.time-data[i].time>7*day).length;
+  const reconstructedCount=data.filter(p=>p.reconstructed).length;
   const monthTicks:number[] = [];
   const cursor = new Date(start);
   cursor.setUTCDate(1);
@@ -4676,11 +4677,11 @@ function PortfolioChart({
   const selectedCapital = flows ? [...cash.entries()].filter(([time]) => time<=selected.time).reduce((sum,[,amount])=>sum+amount,0) : null;
   return <div className="atlas-wealth-chart">
     <div className="atlas-chart-readout">
-      <div><small>{selected.time === todayMs ? "Aujourd’hui" : formatDate(selected.date)}</small><strong>{displayEuro(selected.value,isPrivacyMode)}</strong></div>
+      <div><small>{selected.time === todayMs ? "Aujourd’hui" : formatDate(selected.date)}{selected.reconstructed?" · reconstitué":""}</small><strong>{displayEuro(selected.value,isPrivacyMode)}</strong></div>
       {selectedCapital !== null ? <div><small>Apports nets</small><strong>{displayEuro(selectedCapital,isPrivacyMode)}</strong></div> : null}
       {selectedCapital !== null ? <div><small>Gain</small><strong className={selected.value-selectedCapital>=0?"positive":"negative"}>{displayEuro(selected.value-selectedCapital,isPrivacyMode)}</strong></div> : null}
     </div>
-    <div className="atlas-chart-legend"><span><i className="atlas-wealth-key"/> Patrimoine</span>{flows ? <label className="atlas-capital-toggle"><input type="checkbox" checked={showCapital} onChange={event=>setShowCapital(event.target.checked)}/><i className="atlas-capital-key"/> Apports nets</label>:null}<span><i className="atlas-gap-key"/> Historique manquant</span></div>
+    <div className="atlas-chart-legend"><span><i className="atlas-wealth-key"/> Patrimoine</span>{flows ? <label className="atlas-capital-toggle"><input type="checkbox" checked={showCapital} onChange={event=>setShowCapital(event.target.checked)}/><i className="atlas-capital-key"/> Apports nets</label>:null}{reconstructedCount>0?<span><i className="signature-reconstructed-key"/> Reconstitué</span>:null}{gaps>0?<span><i className="atlas-gap-key"/> Historique manquant</span>:null}</div>
     <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Évolution du patrimoine selon les dates réelles" onMouseLeave={()=>setHoverDate(null)} onMouseMove={event=>{
       const svg=event.currentTarget;
       const point=svg.createSVGPoint(); point.x=event.clientX; point.y=event.clientY;
@@ -4690,12 +4691,13 @@ function PortfolioChart({
     }}>
       {scale.ticks.map(value=><g key={value}><line className="atlas-chart-grid" x1={left} x2={right} y1={y(value)} y2={y(value)}/><text x={left-12} y={y(value)+4} textAnchor="end">{formatChartAxisEuro(value,isPrivacyMode)}</text></g>)}
       {ticks.map(time=><text key={time} x={x(time)} y={bottom+24} textAnchor="middle">{new Date(time).toLocaleDateString("fr-FR",{month:"short",year:"2-digit",timeZone:"UTC",day:monthTicks.length?undefined:"numeric"})}</text>)}
+      {data.slice(1).map((p,i)=>p.time-data[i].time<=7*day?<path key={`fill-${p.time}`} d={`${path([data[i],p])} L${x(p.time)} ${bottom} L${x(data[i].time)} ${bottom} Z`} className="signature-wealth-fill"/>:null)}
       {showCapital && capitalPoints.length>1 ? <path d={path(capitalPoints)} className="atlas-capital-line"/>:null}
-      {data.slice(1).map((p,i)=><path key={p.time} d={path([data[i],p])} className={p.time-data[i].time>45*day?"atlas-wealth-line atlas-missing-line":"atlas-wealth-line"}/>)}
-      {data.map(p=><circle key={p.time} cx={x(p.time)} cy={y(p.value)} r={p.time===todayMs?5:2.4} className="atlas-wealth-dot"><title>{p.date} · {displayEuro(p.value,isPrivacyMode)}</title></circle>)}
+      {data.slice(1).map((p,i)=><path key={p.time} d={path([data[i],p])} className={p.time-data[i].time>7*day?"atlas-wealth-line atlas-missing-line":p.reconstructed||data[i].reconstructed?"atlas-wealth-line signature-reconstructed-line":"atlas-wealth-line"}/>)}
+      {data.map(p=><circle key={p.time} cx={x(p.time)} cy={y(p.value)} r={p.time===todayMs?4:data.length>100?0:1.6} className="atlas-wealth-dot"><title>{p.date} · {displayEuro(p.value,isPrivacyMode)}</title></circle>)}
       {hoverDate!==null?<g><line x1={x(selected.time)} x2={x(selected.time)} y1={top} y2={bottom} className="atlas-chart-cursor"/><circle cx={x(selected.time)} cy={y(selected.value)} r={5} className="atlas-wealth-dot"/></g>:null}
     </svg>
-    <p className="muted atlas-chart-foot">{data.length} valorisation(s), dont la valeur actuelle. {gaps || data[0].time-start>45*day ? "Les intervalles de plus de 45 jours sans valorisation ne sont pas reconstitués. Pointillés = mesures manquantes." : "Les points correspondent aux mesures enregistrées."}{data.length===1?" Pas d’autre mesure disponible sur cette période.":""}</p>
+    <p className="muted atlas-chart-foot">{data.length} valorisation(s), dont {reconstructedCount} reconstituée(s) depuis les transactions et les cours locaux (dernier cours connu, 4 jours maximum). {gaps || data[0].time-start>7*day ? "Pointillés : absence de mesure sur plus de 7 jours." : ""}{data.length===1?" Pas d’autre mesure disponible sur cette période.":""}</p>
   </div>;
 }
 
