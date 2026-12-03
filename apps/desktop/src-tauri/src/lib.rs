@@ -1744,7 +1744,7 @@ fn reconstructed_history(
 ) -> Result<Vec<DashboardSnapshot>, String> {
     if selected.is_empty() { return Ok(Vec::new()); }
     let sql = r#"
-    WITH
+    WITH RECURSIVE
     cash_events AS (
       SELECT date, COALESCE(to_account_id, account_id) AS account_id, amount AS delta FROM transactions WHERE type='deposit'
       UNION ALL SELECT date, COALESCE(from_account_id, account_id), -amount FROM transactions WHERE type='withdrawal'
@@ -1785,9 +1785,10 @@ fn reconstructed_history(
         AND (t.security_id IS NULL OR t.quantity IS NULL OR t.price IS NULL)
       )
     ),
-    dates AS (
-      SELECT date FROM prices WHERE date<date('now','localtime')
-      UNION SELECT date FROM transactions WHERE date<date('now','localtime')
+    dates(date) AS (
+      SELECT MIN(date) FROM transactions WHERE date<date('now','localtime')
+      UNION ALL SELECT date(date,'+1 day') FROM dates
+      WHERE date IS NOT NULL AND date<date('now','localtime','-1 day')
     ),
     holdings AS (
       SELECT d.date,k.account_id,k.security_id,
@@ -5181,10 +5182,12 @@ mod signature_history_tests {
         let ids=std::collections::HashSet::from(["pea".to_string()]);
         let mut saved=vec![DashboardSnapshot{date:"2025-01-01".into(),total_value:101.0,invested_capital:Some(100.0),performance_amount:Some(1.0),performance_percent:Some(1.0),reconstructed:false}];
         fill_missing_history(&c,&ids,&mut saved);
-        assert_eq!(saved.len(),3);
         assert_eq!(saved[0].total_value,101.0);
-        assert_eq!(saved[1].total_value,110.0);
-        assert!(saved[1].reconstructed);
+        let recovered=saved.iter().find(|p|p.date=="2025-02-01").unwrap();
+        assert_eq!(recovered.total_value,110.0);
+        assert!(recovered.reconstructed);
+        assert!(saved.iter().any(|p|p.date=="2025-02-02"));
+        assert!(!saved.iter().any(|p|p.date=="2025-02-10"));
         c.execute("UPDATE accounts SET cash_balance=50",[]).unwrap();
         assert!(reconstructed_history(&c,&ids).unwrap().is_empty());
     }
