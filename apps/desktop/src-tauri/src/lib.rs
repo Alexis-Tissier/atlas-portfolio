@@ -1296,7 +1296,7 @@ fn read_security_by_id(connection: &Connection, security_id: &str) -> Result<DbS
                 (
                   SELECT pos.current_price
                   FROM positions pos
-                  WHERE pos.security_id = s.id
+                  WHERE pos.security_id = s.id AND s.currency = 'EUR'
                   ORDER BY pos.updated_at DESC
                   LIMIT 1
                 ),
@@ -1869,7 +1869,27 @@ fn reconstructed_history(
     }).collect())
 }
 
+fn legacy_fx_snapshot_dates(connection:&Connection, selected:&std::collections::HashSet<String>, snapshots:&[DashboardSnapshot]) -> Result<std::collections::HashSet<String>,String> {
+    let mut affected=std::collections::HashSet::new();
+    let mut stmt=connection.prepare("SELECT DISTINCT t.account_id
+      FROM transactions t JOIN securities s ON s.id=t.security_id
+      WHERE t.account_id IS NOT NULL AND t.date<=?1
+        AND EXISTS(SELECT 1 FROM prices p WHERE p.security_id=s.id AND p.currency<>'EUR' AND p.date<=?1)
+        AND NOT EXISTS(SELECT 1 FROM prices p WHERE p.security_id=s.id AND p.source='yahoo_fx' AND p.currency='EUR' AND p.date<=?1)
+      GROUP BY t.account_id,t.security_id
+      HAVING SUM(CASE WHEN t.type='sell' THEN -COALESCE(t.quantity,0) WHEN t.type IN ('buy','opening_position') THEN COALESCE(t.quantity,0) ELSE 0 END)>0.000001").map_err(|e|e.to_string())?;
+    for snapshot in snapshots {
+        let ids=stmt.query_map([&snapshot.date],|r|r.get::<_,String>(0)).map_err(|e|e.to_string())?;
+        for id in ids {if selected.contains(&id.map_err(|e|e.to_string())?) {affected.insert(snapshot.date.clone());break;}}
+    }
+    Ok(affected)
+}
+
 fn fill_missing_history(connection:&Connection, selected:&std::collections::HashSet<String>, snapshots:&mut Vec<DashboardSnapshot>) {
+    // Old snapshots may contain dollar quotes added as euros. Do not retain them
+    // when an affected security was held; reconstruct from EUR quotes instead.
+    let suspicious_dates=legacy_fx_snapshot_dates(connection,selected,snapshots).unwrap_or_default();
+    snapshots.retain(|p|!suspicious_dates.contains(&p.date));
     match reconstructed_history(connection,selected) {
         Ok(history) => {
             let existing=snapshots.iter().map(|p|p.date.clone()).collect::<std::collections::HashSet<_>>();
@@ -1885,6 +1905,11 @@ fn record_current_snapshots(
     accounts: &[DbAccount],
     positions: &[RawPosition],
 ) -> Result<(), String> {
+    let unconverted:bool=connection.query_row("SELECT EXISTS(SELECT 1 FROM positions p JOIN securities s ON s.id=p.security_id
+      WHERE p.quantity>0 AND (s.currency='USD' OR EXISTS(SELECT 1 FROM prices q WHERE q.security_id=s.id AND q.currency='USD'))
+      AND NOT EXISTS(SELECT 1 FROM prices q WHERE q.security_id=s.id AND q.currency='EUR' AND q.source='yahoo_fx'
+      AND ABS(q.close_price-p.current_price)<0.000001 AND q.date>=date('now','localtime','-4 days')))",[],|r|r.get(0)).map_err(|e|e.to_string())?;
+    if unconverted {return Err("Valorisation non enregistrée : actualisez les cotations USD en EUR".into());}
     let tx = connection.unchecked_transaction()
         .map_err(|error| format!("Erreur ouverture snapshot : {error}"))?;
     let date: String = tx.query_row("SELECT date('now', 'localtime')", [], |row| row.get(0))
@@ -2686,7 +2711,7 @@ fn get_securities() -> Result<Vec<DbSecurity>, String> {
                 (
                   SELECT pos.current_price
                   FROM positions pos
-                  WHERE pos.security_id = s.id
+                  WHERE pos.security_id = s.id AND s.currency = 'EUR'
                   ORDER BY pos.updated_at DESC
                   LIMIT 1
                 ),
@@ -3387,7 +3412,7 @@ fn update_open_position_prices() -> Result<PriceUpdateSummary, String> {
                     (
                       SELECT pos.current_price
                       FROM positions pos
-                      WHERE pos.security_id = s.id
+                      WHERE pos.security_id = s.id AND s.currency = 'EUR'
                       ORDER BY pos.updated_at DESC
                       LIMIT 1
                     ),
