@@ -1,0 +1,100 @@
+/* Atlas Signature V2 — shared visual system, applied after legacy styles. */
+.app-shell {
+  --sig-bg:#f4f6f8; --sig-panel:#fff; --sig-line:#e4e9ef; --sig-ink:#17243a;
+  --sig-sub:#627185; --sig-blue:#2459ba; --sig-green:#148568; --sig-red:#c34e59;
+  --sig-soft:#edf3fd; --sig-nav:#18263c;
+  font:13px 'Segoe UI',system-ui,sans-serif; font-weight:400;
+  font-variant-numeric:tabular-nums; -webkit-font-smoothing:antialiased;
+  background:var(--sig-bg)!important; color:var(--sig-ink); grid-template-columns:196px minmax(0,1fr)!important;
+}
+.app-shell.dark {
+  --sig-bg:#111a28; --sig-panel:#192537; --sig-line:#2c3b50; --sig-ink:#e7edf5;
+  --sig-sub:#a4b2c5; --sig-blue:#8eb7ff; --sig-green:#69c6a9; --sig-red:#f39199;
+  --sig-soft:#263b57; --sig-nav:#101a29;
+}
+body { min-width:1100px!important; }
+.app-shell .sidebar { width:196px!important; min-width:0!important; background:var(--sig-nav)!important; color:#e7edf8!important; padding:34px 22px 24px!important; border:0!important; height:100vh; display:flex; flex-direction:column; position:sticky; top:0; overflow-y:auto; }
+.signature-brand { padding:0 6px 40px; }
+.signature-brand strong { font:400 38px/1 Georgia,'Times New Roman',serif; color:#f4f6fb; letter-spacing:-2px; display:block; }
+.signature-brand small { font-size:9px; color:#a6b6cd; letter-spacing:3.2px; display:block; margin-top:8px; }
+.signature-nav-label { padding:12px 8px 9px; color:#90a2ba; font-size:9px; letter-spacing:1.6px; }
+.app-shell .sidebar .nav { gap:0!important; }
+.app-shell .sidebar .nav-link { height:auto!important; min-height:38px; border-radius:0!important; border:0!important; border-left:2px solid transparent!important; background:transparent!important; color:#b9c7d8!important; padding:10px 9px!important; font-size:13px!important; font-weight:400!important; }
+.app-shell .sidebar .nav-link:hover { color:white!important; background:#ffffff0a!important; }
+.app-shell .sidebar .nav-link.active { border-left-color:#8eb7ff!important; background:transparent!important; box-shadow:none!important; color:#fff!important; font-weight:600!important; }
+.app-shell .sidebar-divider { background:#37465b!important; margin:18px 6px 10px!important; }
+.app-shell .local-data { position:static!important; margin-top:auto!important; padding:20px 6px 0!important; border-top:1px solid #37465b; color:#90a2ba!important; }
+.app-shell .local-data strong,.app-shell .local-data p { color:#a6b6cd!important; font-weight:400; }
+.app-shell .local-data > span { display:none; }
+.app-shell .main { background:var(--sig-bg)!important; min-width:0; }
+.app-shell .topbar { background:var(--sig-bg)!important; border-bottom:1px solid var(--sig-line)!important; height:64px!important; padding:0 42px!important; gap:16px; }
+.app-shell .top-left { gap:8px!important; white-space:nowrap; font-size:12px; color:var(--sig-sub); }
+.app-shell .top-left strong { color:var(--sig-ink)!important; margin:0!important; font-weight:600; }
+.app-shell .top-right { gap:14px!important; min-width:0; }
+.app-shell .topbar-text-toggle { border:0!important; background:transparent!important; border-radius:0!important; color:var(--sig-sub)!important; border-bottom:1px solid var(--sig-line)!important; padding:6px 0!important; white-space:nowrap; font-weight:500!important; }
+.app-shell .page { max-width:1600px!important; padding:34px 42px 42px!important; color:var(--sig-ink); }
+.app-shell .title-block h1 { font:400 43px/1.1 Georgia,'Times New Roman',serif!important; letter-spacing:-1.6px!important; color:var(--sig-ink)!important; margin:8px 0 7px!important; }
+.app-shell .title-block h1::before { content:"ATLAS / GESTION DE PATRIMOINE"; display:block; font:600 10px/1.3 'Segoe UI',system-ui,sans-serif; letter-spacing:1.6px; color:var(--sig-sub); margin-bottom:8px; }
+.app-shell .title-block p,.app-shell .muted,.app-shell .card-header p,.app-shell .transactions-header p { color:var(--sig-sub)!important; font-size:13px; font-weight:400; line-height:1.5; }
+.app-shell .card { border:1px solid var(--sig-line)!important; border-radius:3px!important; box-shadow:none!important; background:var(--sig-panel)!important; color:var(--sig-ink); }
+.app-shell .card h2,.app-shell .page h2 { color:var(--sig-ink)!important; font:400 22px/1.25 Georgia,'Times New Roman',serif!important; letter-spacing:-.4px!important; }
+.app-shell .card h3 { color:var(--sig-ink)!important; font-weight:600; }
+.app-shell .card-header { align-items:flex-start; gap:14px; }
+.app-shell .positive { color:var(--sig-green)!important; font-weight:600; }
+.app-shell .negative { color:var(--sig-red)!important; font-weight:600; }
+.app-shell .metric-card { padding:19px 21px!important; min-height:0!important; }
+.app-shell .metric-card p { color:var(--sig-sub)!important; font-size:10px!important; text-transform:uppercase; letter-spacing:1.3px; font-weight:600!important; }
+.app-shell .metric-card strong { color:var(--sig-ink)!important; font-size:27px!important; letter-spacing:-.9px; font-weight:650!important; }
+.app-shell .metric-card span { color:var(--sig-sub)!important; font-size:11px!important; }
+.app-shell .transaction-summary-grid { gap:14px!important; }
+.app-shell .signature-summary { display:grid!important; grid-template-columns:1.55fr 1fr 1fr 1fr!important; gap:0!important; border:1px solid var(--sig-line); background:var(--sig-panel); margin-bottom:20px!important; }
+.app-shell .signature-summary .metric-card { border:0!important; border-radius:0!important; border-right:1px solid var(--sig-line)!important; }
+.app-shell .signature-summary .metric-card:nth-child(4n) { border-right:0!important; }
+.app-shell .signature-summary .metric-card:first-child strong { font:400 39px/1.1 Georgia,'Times New Roman',serif!important; letter-spacing:-1.5px!important; }
+.app-shell .signature-summary .metric-card:nth-child(n+5) { border-top:1px solid var(--sig-line)!important; }
+.app-shell .signature-summary .metric-card:nth-child(n+5) strong { font-size:21px!important; }
+.app-shell .overview-clean-hero h2,.app-shell .big-number,.app-shell .total-card .big-number { font:400 43px/1.1 Georgia,'Times New Roman',serif!important; color:var(--sig-ink)!important; letter-spacing:-1.5px!important; }
+.app-shell .primary-action { background:var(--sig-blue)!important; color:var(--sig-panel)!important; border-radius:3px!important; font-weight:600!important; }
+.app-shell.dark .primary-action { color:#111a28!important; }
+.app-shell .secondary-action,.app-shell .select-button,.app-shell .atlas-period-switch,.app-shell .atlas-trade-controls > button { border:1px solid var(--sig-line)!important; border-radius:3px!important; color:var(--sig-ink)!important; background:var(--sig-panel)!important; font-weight:500!important; }
+.app-shell .page input:not([type=checkbox]):not([type=radio]):not([type=range]),.app-shell .page select,.app-shell .page textarea { background:var(--sig-panel)!important; color:var(--sig-ink)!important; border-color:var(--sig-line)!important; border-radius:3px!important; }
+.app-shell .page table { font-size:12px; font-variant-numeric:tabular-nums; }
+.app-shell .page table th { color:var(--sig-sub)!important; background:var(--sig-panel)!important; font-size:10px!important; font-weight:600!important; letter-spacing:.35px; border-bottom:1px solid var(--sig-line)!important; padding-top:12px!important; padding-bottom:12px!important; }
+.app-shell .page table td { color:var(--sig-ink); border-bottom:1px solid var(--sig-line)!important; padding-top:13px!important; padding-bottom:13px!important; }
+.app-shell .page table tr:last-child td { border-bottom:0!important; }
+.app-shell .page table td small { color:var(--sig-sub)!important; }
+.app-shell .status-pill { border-radius:3px!important; background:transparent!important; border:1px solid var(--sig-line)!important; font-weight:500!important; color:var(--sig-sub)!important; }
+.app-shell .status-pill.warning,.app-shell .warning-badge { color:#9b7417!important; }
+.app-shell .type-pill { border-radius:3px!important; font-weight:500!important; }
+.app-shell .asset-dot,.app-shell .milestone-icon { display:none!important; }
+.app-shell .attention-line { grid-template-columns:minmax(0,1fr) 12px!important; }
+.app-shell .attention-line > span { display:none!important; }
+.app-shell .donut::after { background:var(--sig-panel)!important; }
+.app-shell .atlas-wealth-chart,.app-shell .atlas-trade-history,.app-shell .atlas-trade-stats { --atlas-chart-blue:var(--sig-blue); --atlas-chart-capital:var(--sig-sub); --atlas-chart-rule:var(--sig-line); --atlas-chart-muted:var(--sig-sub); --atlas-chart-surface:var(--sig-bg); }
+.app-shell .atlas-chart-readout > div:first-child strong { font:400 34px/1.1 Georgia,'Times New Roman',serif; letter-spacing:-1px; }
+.app-shell .atlas-wealth-line { stroke-width:2.2; }
+.app-shell .atlas-wealth-chart svg { max-height:330px; }
+.app-shell .atlas-chart-legend { margin-top:12px; }
+.app-shell .atlas-period-switch button { border-radius:2px; color:var(--sig-sub); }
+.app-shell .atlas-period-switch button[aria-pressed=true] { color:var(--sig-blue)!important; background:var(--sig-soft)!important; }
+.app-shell .atlas-trade-stat-grid { border:0; border-radius:0; background:transparent; gap:0; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); }
+.app-shell .atlas-trade-stat-grid > div { background:transparent; border-bottom:1px solid var(--sig-line); padding:15px 12px; }
+.app-shell .atlas-trade-stat-grid strong { font-size:21px; font-weight:600; }
+.app-shell .atlas-trade-controls input,.app-shell .atlas-trade-controls select,.app-shell .atlas-trade-detail { border-radius:3px!important; }
+.app-shell .atlas-trade-table { margin-top:8px!important; }
+.signature-position-tabs { display:flex; gap:24px; border-bottom:1px solid var(--sig-line); margin:0 0 22px; }
+.signature-position-tabs button { border:0; background:transparent; border-bottom:2px solid transparent; color:var(--sig-sub); padding:9px 3px 12px; cursor:pointer; font:inherit; }
+.signature-position-tabs button[aria-selected=true] { color:var(--sig-blue); border-color:var(--sig-blue); font-weight:600; }
+.signature-price-toggle { background:none; border:0; color:var(--sig-blue); cursor:pointer; padding:5px 0; font:inherit; }
+.signature-table-scroll { overflow-x:auto; }
+.app-shell .performance-engine-grid { gap:20px!important; }
+.app-shell .performance-engine-grid .performance-engine-chart { min-height:0!important; }
+.app-shell .performance-twr-card,.app-shell .performance-flow-card { min-height:0!important; }
+.app-shell .signature-return-chart { width:100%; display:block; margin:12px 0 0; }
+.app-shell .signature-return-chart text { font:12px 'Segoe UI',system-ui,sans-serif; fill:var(--sig-sub); }
+.app-shell .signature-return-chart .sig-grid { stroke:var(--sig-line); stroke-width:1; }
+.app-shell .signature-return-chart .sig-line { fill:none; stroke:var(--sig-blue); stroke-width:2.4; stroke-linejoin:round; stroke-linecap:round; }
+.app-shell .signature-return-chart .sig-dashed { stroke-dasharray:4 5; opacity:.65; }
+.app-shell .signature-return-chart .sig-dot { fill:var(--sig-blue); }
+.signature-history-note { color:var(--sig-sub); font-size:11px; margin:8px 0 0; line-height:1.5; }
+@media(max-width:1250px) { .app-shell .page { padding:26px 24px 36px!important; } .app-shell .topbar { padding:0 24px!important; } .app-shell .signature-summary { grid-template-columns:repeat(4,minmax(0,1fr))!important; } .app-shell .signature-summary .metric-card { padding:15px 12px!important; } .app-shell .metric-card strong { font-size:22px!important; } }
