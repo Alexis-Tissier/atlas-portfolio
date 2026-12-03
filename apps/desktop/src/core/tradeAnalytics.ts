@@ -17,6 +17,7 @@ export type Trade = {
   remainingCost: number;
   realized: number;
   fees: number;
+  buyFees: number;
   currentValue: number | null;
   estimatedOpening: boolean;
   incomplete: boolean;
@@ -50,7 +51,7 @@ export function buildTrades(transactions: DbTransaction[], positions: PositionPa
       securityId: t.security_id!, asset: t.security_name ?? "Actif inconnu",
       ticker: t.security_ticker ?? "", opened: t.date, closed: null,
       invested: 0, proceeds: 0, quantity: 0, remainingCost: 0, realized: 0,
-      fees: 0, currentValue: null, estimatedOpening: false, incomplete: false,
+      fees: 0, buyFees: 0, currentValue: null, estimatedOpening: false, incomplete: false,
     };
     trades.push(trade);
     active.set(key, trade);
@@ -69,7 +70,7 @@ export function buildTrades(transactions: DbTransaction[], positions: PositionPa
       trade.invested += cost;
       trade.remainingCost += cost;
       trade.quantity += q;
-      if (t.transaction_type === "buy") trade.fees += fee;
+      if (t.transaction_type === "buy") { trade.fees += fee; trade.buyFees += fee; }
       continue;
     }
     if (t.transaction_type === "opening_position") {
@@ -120,7 +121,7 @@ export function buildTrades(transactions: DbTransaction[], positions: PositionPa
         id: "position-" + p.position_id, accountId: p.account_id, account: p.account_name,
         securityId: p.security_id, asset: p.security_name, ticker: p.ticker,
         opened: "", closed: null, invested: p.cost, proceeds: 0, quantity: p.quantity,
-        remainingCost: p.cost, realized: 0, fees: 0, currentValue: p.value,
+        remainingCost: p.cost, realized: 0, fees: 0, buyFees: 0, currentValue: p.value,
         estimatedOpening: true, incomplete: true,
       });
     }
@@ -149,6 +150,8 @@ export function summarizeTrades(trades: Trade[]) {
     avgGain: mean(gains), avgWin: mean(winners), avgLoss: mean(losers), avgDays: mean(duration),
     profitFactor: grossLosses > EPS ? grossWins / grossLosses : null,
     weightedReturn: capital > EPS ? sum(gains) / capital * 100 : null,
+    totalGain: sum(gains),
+    weightedReturnBeforeFees: capital - sum(verified.map(t => t.buyFees)) > EPS ? (sum(gains) + sum(verified.map(t => t.fees))) / (capital - sum(verified.map(t => t.buyFees))) * 100 : null,
     totalInvested: capital, closedFees: sum(verified.map(t => t.fees)),
     best: verified.length ? Math.max(...verified.map(t => tradeReturn(t)!)) : null,
     worst: verified.length ? Math.min(...verified.map(t => tradeReturn(t)!)) : null,
