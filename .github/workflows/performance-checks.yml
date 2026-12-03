@@ -1,0 +1,27 @@
+name: Atlas performance checks
+on:
+  pull_request:
+    paths:
+      - "apps/desktop/src/**"
+      - "apps/desktop/tests/**"
+      - "apps/desktop/package*.json"
+      - ".github/workflows/performance-checks.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: node --experimental-strip-types --test tests/*.test.mjs

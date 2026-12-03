@@ -1,6 +1,7 @@
 import { Fragment, FormEvent, memo, useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import "./App.css";
+import { buildTrades, chronologicalTransactions, summarizeTrades, tradeKey, tradeResult, tradeReturn, type Trade } from "./core/tradeAnalytics";
 import SectorAllocationCard from "./SectorAllocationCard";
 import { monthlyContribution } from "./mocks/mockPortfolio";
 import { formatEuro, getAllocationRows, getPositionRows, getPortfolioSummary } from "./core/portfolioCalculations";
@@ -941,6 +942,8 @@ function App() {
           {(visitedPages.has("Positions") || currentPage === "Positions") ? (
             <div className="cached-page" hidden={currentPage !== "Positions"}>
               <MemoPositionsPage
+                accounts={accounts}
+                transactions={visibleTransactions}
                 positions={visiblePositionsPageRows}
                 positionsError={positionsError}
                 priceUpdateSummary={priceUpdateSummary}
@@ -2022,8 +2025,8 @@ type PerformanceSeriesPoint = {
 };
 
 type PerformanceAnalytics = {
-  twrPercent: number;
-  twrSeries: PerformanceSeriesPoint[];
+  returnPercent: number;
+  returnSeries: PerformanceSeriesPoint[];
   externalFlowSeries: PerformanceSeriesPoint[];
 };
 
@@ -2051,9 +2054,9 @@ function buildPerformanceAnalytics(
     start_date: string;
   },
   snapshots: DashboardData["snapshots"],
+  flows: DatedCashFlow[],
 ): PerformanceAnalytics {
   const performanceByDate = new Map<string, number>();
-  const investedCapitalByDate = new Map<string, number>();
 
   for (const snapshot of snapshots) {
     if (parsePerformanceDate(snapshot.date) <= 0) {
@@ -2086,16 +2089,7 @@ function buildPerformanceAnalytics(
       );
     }
 
-    if (
-      Number.isFinite(investedCapital)
-      && snapshot.invested_capital !== null
-      && snapshot.invested_capital !== undefined
-    ) {
-      investedCapitalByDate.set(
-        snapshot.date,
-        investedCapital,
-      );
-    }
+
   }
 
   const today = new Date().toISOString().slice(0, 10);
@@ -2106,48 +2100,41 @@ function buildPerformanceAnalytics(
       : 0,
   );
 
-  const currentInvestedCapital =
-    summary.total - summary.performance_amount;
+  const returnSeries = [...performanceByDate.entries()]
+    .map(([pointDate, value]) => ({
+      date: pointDate,
+      value,
+    }))
+    .sort(
+      (left, right) =>
+        parsePerformanceDate(left.date)
+        - parsePerformanceDate(right.date),
+    );
 
-  if (Number.isFinite(currentInvestedCapital)) {
-    investedCapitalByDate.set(today, currentInvestedCapital);
+  const monthlyFlows = new Map<string, number>();
+  for (const flow of flows) {
+    const month = flow.date.getFullYear() + "-" + String(flow.date.getMonth() + 1).padStart(2, "0");
+    monthlyFlows.set(month, (monthlyFlows.get(month) ?? 0) - flow.amount);
+  }
+  const externalFlowSeries: PerformanceSeriesPoint[] = [];
+  if (monthlyFlows.size) {
+    const months = [...monthlyFlows.keys()].sort();
+    const cursor = new Date(months[0] + "-01T12:00:00");
+    const last = new Date(today + "T12:00:00");
+    let cumulative = 0;
+    while (cursor <= last) {
+      const month = cursor.getFullYear() + "-" + String(cursor.getMonth() + 1).padStart(2, "0");
+      cumulative += monthlyFlows.get(month) ?? 0;
+      externalFlowSeries.push({ date: month + "-01", value: cumulative });
+      cursor.setMonth(cursor.getMonth() + 1);
+    }
   }
 
-  const twrSeries = [...performanceByDate.entries()]
-    .map(([pointDate, value]) => ({
-      date: pointDate,
-      value,
-    }))
-    .sort(
-      (left, right) =>
-        parsePerformanceDate(left.date)
-        - parsePerformanceDate(right.date),
-    );
-
-  const sortedCapitalPoints = [...investedCapitalByDate.entries()]
-    .map(([pointDate, value]) => ({
-      date: pointDate,
-      value,
-    }))
-    .sort(
-      (left, right) =>
-        parsePerformanceDate(left.date)
-        - parsePerformanceDate(right.date),
-    );
-
-  const initialInvestedCapital =
-    sortedCapitalPoints[0]?.value ?? 0;
-
-  const externalFlowSeries = sortedCapitalPoints.map((point) => ({
-    date: point.date,
-    value: point.value - initialInvestedCapital,
-  }));
-
   return {
-    twrPercent: Number.isFinite(summary.performance_percent)
+    returnPercent: Number.isFinite(summary.performance_percent)
       ? summary.performance_percent
       : 0,
-    twrSeries,
+    returnSeries,
     externalFlowSeries,
   };
 }
@@ -2405,12 +2392,13 @@ function PerformanceMiniChart({
       : 0;
   const drawableWidth = chartWidth - horizontalInset * 2;
 
+  const firstTime = parsePerformanceDate(chartData[0].date);
+  const lastTime = parsePerformanceDate(chartData[chartData.length - 1].date);
   const points = chartData.map((point, index) => {
-    const x =
-      chartData.length === 1
-        ? chartWidth / 2
-        : horizontalInset
-          + (index / (chartData.length - 1)) * drawableWidth;
+    const ratio = kind === "line" && lastTime > firstTime
+      ? (parsePerformanceDate(point.date) - firstTime) / (lastTime - firstTime)
+      : index / Math.max(chartData.length - 1, 1);
+    const x = horizontalInset + ratio * drawableWidth;
 
     return {
       x,
@@ -2419,10 +2407,10 @@ function PerformanceMiniChart({
   });
 
   const linePath = points
-    .map(
-      (point, index) =>
-        `${index === 0 ? "M" : "L"}${point.x.toFixed(2)} ${point.y.toFixed(2)}`,
-    )
+    .map((point, index) => {
+      const gap = index > 0 && kind === "line" && parsePerformanceDate(chartData[index].date) - parsePerformanceDate(chartData[index-1].date) > 45 * 86400000;
+      return `${index === 0 || gap ? "M" : "L"}${point.x.toFixed(2)} ${point.y.toFixed(2)}`;
+    })
     .join(" ");
 
   const zeroY = Math.min(
@@ -2525,7 +2513,7 @@ function PerformanceMiniChart({
                 >
                   <title>
                     {formatChartDate(chartData[index].date)} · flux{" "}
-                    {formatChartAxisEuro(change, false)}
+                    {formatter(change)}
                   </title>
                 </rect>
               );
@@ -3906,14 +3894,7 @@ function buildDetailedPerformanceLedger(
     }
   }
 
-  const sortedTransactions = [...transactions].sort((left, right) => {
-    const dateDifference =
-      parsePerformanceDate(left.date) - parsePerformanceDate(right.date);
-
-    return dateDifference !== 0
-      ? dateDifference
-      : left.id.localeCompare(right.id);
-  });
+  const sortedTransactions = chronologicalTransactions(transactions);
 
   for (const transaction of sortedTransactions) {
     if (!firstTransactionDate || transaction.date < firstTransactionDate) {
@@ -3938,15 +3919,17 @@ function buildDetailedPerformanceLedger(
     );
 
     if (transaction.transaction_type === "deposit") {
-      if (toIncluded && toAccountId) {
-        addContribution(toAccountId, transaction.date, amount, "deposit");
+      const target = toAccountId ?? accountId;
+      if (target && includedAccountIds.has(target)) {
+        addContribution(target, transaction.date, amount, "deposit");
       }
       continue;
     }
 
     if (transaction.transaction_type === "withdrawal") {
-      if (fromIncluded && fromAccountId) {
-        addContribution(fromAccountId, transaction.date, -amount, "deposit");
+      const source = fromAccountId ?? accountId;
+      if (source && includedAccountIds.has(source)) {
+        addContribution(source, transaction.date, -amount, "deposit");
       }
       continue;
     }
@@ -4117,10 +4100,17 @@ function buildDetailedPerformanceLedger(
     (sum, position) => sum + position.performance_amount,
     0,
   );
-  const realizedGain = [...positionStates.values()].reduce(
-    (sum, state) => sum + state.realizedGain,
-    0,
-  );
+  const tradeHistory = buildTrades(transactions, includedPositions, includedAccountIds);
+  // One source of truth for realized P&L in the dashboard and trade history.
+  for (const state of positionStates.values()) state.realizedGain = 0;
+  for (const row of accountRows.values()) row.realizedGain = 0;
+  for (const trade of tradeHistory.trades) {
+    const state = positionStates.get(tradeKey(trade.accountId, trade.securityId));
+    if (state) state.realizedGain += trade.realized;
+    const row = accountRows.get(trade.accountId);
+    if (row) row.realizedGain += trade.realized;
+  }
+  const realizedGain = tradeHistory.trades.reduce((sum, trade) => sum + trade.realized, 0);
   const netContributions = openingCapital + deposits - withdrawals;
   const totalGain = currentTotal - netContributions;
   const totalGainPercent =
@@ -4129,6 +4119,7 @@ function buildDetailedPerformanceLedger(
     realizedGain + unrealizedGain + dividends - standaloneFees;
   const unexplainedDifference = totalGain - explainedGain;
 
+  const externalFlows = [...investorCashFlows];
   if (currentTotal > 0) {
     investorCashFlows.push({ date: new Date(), amount: currentTotal });
   }
@@ -4177,6 +4168,8 @@ function buildDetailedPerformanceLedger(
     .sort((left, right) => right.currentValue - left.currentValue);
 
   return {
+    tradeHistory,
+    externalFlows,
     currentCostBasis,
     deposits,
     withdrawals,
@@ -4227,9 +4220,12 @@ function PerformancePage({
     transactions,
     summary.total,
   );
+  const [historyPeriod, setHistoryPeriod] = useState<ChartPeriod>("all");
+  const tradeStats = summarizeTrades(ledger.tradeHistory.trades);
   const performanceAnalytics = buildPerformanceAnalytics(
-    summary,
+    { ...summary, performance_percent: ledger.totalGainPercent },
     snapshots,
+    ledger.externalFlows,
   );
   const classPerformanceRows = buildPerformanceBreakdown(
     ledger.positionRows,
@@ -4288,7 +4284,7 @@ function PerformancePage({
         <MetricCard
           label="Plus-value réalisée"
           value={displayEuro(ledger.realizedGain, isPrivacyMode)}
-          note="ventes nettes des coûts"
+          note="ventes nettes des coûts connus"
         />
         <MetricCard
           label="Dividendes"
@@ -4308,20 +4304,28 @@ function PerformancePage({
             <div>
               <h2>Patrimoine dans le temps</h2>
               <p className="muted">
-                Valeur brute enregistrée dans les snapshots.
+                Valorisation réelle et apports nets · les périodes sans mesure restent visibles.
               </p>
             </div>
-            <span className="status-pill connected">
-              {snapshots.length} point(s)
-            </span>
+            <div className="atlas-period-switch" aria-label="Période">
+              {chartPeriodOptions.map(option => <button key={option.value} type="button" aria-pressed={historyPeriod === option.value} onClick={() => setHistoryPeriod(option.value)}>{option.label}</button>)}
+            </div>
           </div>
 
           <PortfolioChart
-            period="all"
+            period={historyPeriod}
             snapshots={snapshots}
             currentTotal={summary.total}
+            netContributions={ledger.netContributions}
+            flows={ledger.externalFlows}
             isPrivacyMode={isPrivacyMode}
           />
+        </article>
+
+        <article className="card atlas-trade-stats performance-engine-chart">
+          <div className="card-header"><div><h2>Analyse des trades</h2><p className="muted">Statistiques sur les cycles clôturés avec coût connu, hors dividendes.</p></div><strong>{tradeStats.verified} / {tradeStats.closed} analysables</strong></div>
+          <TradeStatistics stats={tradeStats} isPrivacyMode={isPrivacyMode} />
+          {ledger.tradeHistory.issues > 0 ? <p className="performance-engine-warning">{ledger.tradeHistory.issues} anomalie(s) dans l’historique. Les résultats incertains sont exclus des statistiques ; une vente sans coût connu n’est pas assimilée à un bénéfice.</p> : null}
         </article>
 
         <article className="card performance-composition-card">
@@ -4385,18 +4389,15 @@ function PerformancePage({
         <article className="card performance-card performance-twr-card">
           <div className="card-header">
             <div>
-              <h2>Performance du périmètre</h2>
-              <p className="muted">
-                Gain total calculé uniquement sur les comptes du
-                périmètre sélectionné, hors comptes décochés.
-              </p>
+              <h2>Gain sur apports nets</h2>
+              <p className="muted">Gain / apports nets aux dates valorisées. Ce ratio n’est pas un TWR.</p>
             </div>
-            <strong>{formatSignedPercent(performanceAnalytics.twrPercent)}</strong>
+            <strong>{formatSignedPercent(performanceAnalytics.returnPercent)}</strong>
           </div>
 
           <PerformanceMiniChart
-            data={performanceAnalytics.twrSeries}
-            emptyMessage="Il faut plusieurs snapshots pour calculer un TWR."
+            data={performanceAnalytics.returnSeries}
+            emptyMessage="Il faut plusieurs valorisations pour afficher le gain historique."
             formatter={formatSignedPercent}
           />
         </article>
@@ -4602,200 +4603,178 @@ function parseChartTimestamp(value: string) {
   return Number.isFinite(timestamp) ? timestamp : null;
 }
 
-function filterPortfolioChartData(
-  data: { date: string; value: number }[],
-  period: ChartPeriod,
-) {
-  const days = chartPeriodDays(period);
-
-  if (!days || data.length <= 2) {
-    return data;
-  }
-
-  const timestamps = data
-    .map((point) => parseChartTimestamp(point.date))
-    .filter((timestamp): timestamp is number => timestamp !== null);
-
-  if (timestamps.length === 0) {
-    return data;
-  }
-
-  const latestTimestamp = Math.max(...timestamps);
-  const cutoff = latestTimestamp - days * 24 * 60 * 60 * 1000;
-  const filtered = data.filter((point) => {
-    const timestamp = parseChartTimestamp(point.date);
-
-    return timestamp !== null && timestamp >= cutoff;
-  });
-
-  if (filtered.length >= 2) {
-    return filtered;
-  }
-
-  return data.slice(-Math.min(data.length, 2));
-}
-
 function PortfolioChart({
   currentTotal,
   isPrivacyMode,
   period,
   snapshots,
+  netContributions,
+  flows,
 }: {
   currentTotal: number;
   isPrivacyMode: boolean;
   period: ChartPeriod;
   snapshots: DashboardData["snapshots"];
+  netContributions?: number;
+  flows?: DatedCashFlow[];
 }) {
-  const allData = (
-    snapshots.length
-      ? snapshots
-      : [{ date: "Aujourd’hui", total_value: currentTotal }]
-  ).map((point) => ({
-    date: point.date,
-    value: point.total_value,
-  }));
-
-  const data = filterPortfolioChartData(allData, period);
-  const values = data.map((point) => point.value);
-  const scale = buildNiceChartScale(
-    [...values, currentTotal],
-    {
-      includeZero: false,
-      paddingRatio: 0.04,
-      targetIntervals: 5,
-    },
-  );
-
-  const chartWidth = 780;
-  const chartHeight = 230;
-  const topPadding = 12;
-  const bottomPadding = 26;
-  const usableHeight = chartHeight - topPadding - bottomPadding;
-  const plotBottom = topPadding + usableHeight;
-  const range = Math.max(scale.max - scale.min, 1);
-
-  const yForValue = (value: number) =>
-    topPadding + ((scale.max - value) / range) * usableHeight;
-
-  const points = data.map((point, index) => {
-    const x =
-      data.length === 1
-        ? chartWidth / 2
-        : (index / (data.length - 1)) * chartWidth;
-
-    return {
-      x,
-      y: yForValue(point.value),
-    };
-  });
-
-  const linePath = points
-    .map(
-      (point, index) =>
-        `${index === 0 ? "M" : "L"}${point.x.toFixed(2)} ${point.y.toFixed(2)}`,
-    )
-    .join(" ");
-
-  const areaPath = points.length
-    ? `${linePath} L${chartWidth} ${plotBottom} L0 ${plotBottom} Z`
-    : "";
-
-  const labelIndexes = data
-    .map((_, index) => index)
-    .filter((index) => {
-      if (data.length <= 5) return true;
-
-      return (
-        index === 0
-        || index === data.length - 1
-        || index % Math.ceil(data.length / 4) === 0
-      );
-    });
-
-  return (
-    <div className="chart-area chart-area-readable">
-      <div className="y-axis">
-        {scale.ticks.map((value, index) => (
-          <span key={`${value}-${index}`}>
-            {formatChartAxisEuro(value, isPrivacyMode)}
-          </span>
-        ))}
-      </div>
-
-      <svg
-        aria-label="Évolution du patrimoine"
-        preserveAspectRatio="none"
-        viewBox={`0 0 ${chartWidth} ${chartHeight}`}
-      >
-        <defs>
-          <linearGradient id="fill" x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor="#7da7f5" stopOpacity="0.28" />
-            <stop offset="100%" stopColor="#7da7f5" stopOpacity="0" />
-          </linearGradient>
-        </defs>
-
-        {scale.ticks.map((value, index) => {
-          const y = yForValue(value);
-
-          return (
-            <line
-              className="chart-grid-line"
-              key={`grid-${value}-${index}`}
-              x1="0"
-              x2={chartWidth}
-              y1={y}
-              y2={y}
-            />
-          );
-        })}
-
-        {areaPath ? (
-          <path d={areaPath} className="portfolio-chart-area" />
-        ) : null}
-        {linePath ? (
-          <path d={linePath} className="portfolio-chart-line" />
-        ) : null}
-
-        {points.length > 0 ? (
-          <circle
-            className="portfolio-chart-end-dot"
-            cx={points[points.length - 1].x}
-            cy={points[points.length - 1].y}
-            r="5"
-          >
-            <title>
-              {data[data.length - 1].date} ·{" "}
-              {formatChartAxisEuro(
-                data[data.length - 1].value,
-                isPrivacyMode,
-              )}
-            </title>
-          </circle>
-        ) : null}
-      </svg>
-
-      <div className="months">
-        {labelIndexes.map((index) => (
-          <span key={`${data[index].date}-${index}`}>
-            {formatChartDate(data[index].date)}
-          </span>
-        ))}
-      </div>
+  const [hoverDate, setHoverDate] = useState<number | null>(null);
+  const [showCapital, setShowCapital] = useState(false);
+  const now = new Date();
+  const today = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0") + "-" + String(now.getDate()).padStart(2, "0");
+  const todayMs = Date.parse(today);
+  const day = 86400000;
+  const byDate = new Map<number, number>();
+  for (const snapshot of snapshots) {
+    const time = parseChartTimestamp(snapshot.date);
+    if (time !== null && time <= todayMs && Number.isFinite(snapshot.total_value)) byDate.set(time, snapshot.total_value);
+  }
+  byDate.set(todayMs, currentTotal);
+  const all = [...byDate.entries()].sort((a,b) => a[0]-b[0]).map(([time,value]) => ({ date: new Date(time).toISOString().slice(0,10), value, time }));
+  const days = chartPeriodDays(period);
+  const start = days ? todayMs - days * day : Math.min(all[0].time, todayMs - day, ...(flows ?? []).map(f => Date.parse(f.date.toISOString().slice(0,10))));
+  const data = all.filter(p => p.time >= start);
+  const cash = new Map<number, number>();
+  for (const flow of flows ?? []) {
+    const d = flow.date;
+    const time = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+    if (time <= todayMs) cash.set(time, (cash.get(time) ?? 0) - flow.amount);
+  }
+  let capital = 0;
+  const capitalPoints: {time: number; value: number}[] = [];
+  for (const [time, delta] of [...cash.entries()].sort((a,b) => a[0]-b[0])) {
+    if (time < start) { capital += delta; continue; }
+    if (!capitalPoints.length) capitalPoints.push({time:start,value:capital});
+    capitalPoints.push({time,value:capital});
+    capital += delta;
+    capitalPoints.push({time,value:capital});
+  }
+  if (flows && netContributions !== undefined) {
+    if (!capitalPoints.length) capitalPoints.push({time:start,value:capital});
+    capitalPoints.push({time:todayMs,value:netContributions});
+  }
+  const scale = buildNiceChartScale([...data.map(p=>p.value), ...(showCapital ? capitalPoints.map(p=>p.value) : [])], { includeZero: false, targetIntervals: 5 });
+  const w = 1000, h = 300, left = 78, right = 970, top = 18, bottom = 258;
+  const x = (time:number) => left + (time-start)/Math.max(todayMs-start,day)*(right-left);
+  const y = (value:number) => top + (scale.max-value)/Math.max(scale.max-scale.min, 0.000001)*(bottom-top);
+  const path = (points: {time:number;value:number}[]) => points.map((p,i)=>(i?"L":"M")+x(p.time)+" "+y(p.value)).join(" ");
+  const gaps = data.slice(1).filter((p,i) => p.time-data[i].time>45*day).length;
+  const monthTicks:number[] = [];
+  const cursor = new Date(start);
+  cursor.setUTCDate(1);
+  if (cursor.getTime()<start) cursor.setUTCMonth(cursor.getUTCMonth()+1);
+  while (cursor.getTime() <= todayMs) {
+    monthTicks.push(cursor.getTime());
+    cursor.setUTCMonth(cursor.getUTCMonth()+1);
+  }
+  const ticks = monthTicks.length ? monthTicks.filter((_,i)=>i%Math.max(1,Math.ceil(monthTicks.length/12))===0) : [start,todayMs];
+  const selected = hoverDate === null ? data[data.length-1] : data.reduce((best,p)=>Math.abs(p.time-hoverDate)<Math.abs(best.time-hoverDate)?p:best,data[0]);
+  const selectedCapital = flows ? [...cash.entries()].filter(([time]) => time<=selected.time).reduce((sum,[,amount])=>sum+amount,0) : null;
+  return <div className="atlas-wealth-chart">
+    <div className="atlas-chart-readout">
+      <div><small>{selected.time === todayMs ? "Aujourd’hui" : formatDate(selected.date)}</small><strong>{displayEuro(selected.value,isPrivacyMode)}</strong></div>
+      {selectedCapital !== null ? <div><small>Apports nets</small><strong>{displayEuro(selectedCapital,isPrivacyMode)}</strong></div> : null}
+      {selectedCapital !== null ? <div><small>Gain</small><strong className={selected.value-selectedCapital>=0?"positive":"negative"}>{displayEuro(selected.value-selectedCapital,isPrivacyMode)}</strong></div> : null}
     </div>
-  );
+    <div className="atlas-chart-legend"><span><i className="atlas-wealth-key"/> Patrimoine</span>{flows ? <label className="atlas-capital-toggle"><input type="checkbox" checked={showCapital} onChange={event=>setShowCapital(event.target.checked)}/><i className="atlas-capital-key"/> Apports nets</label>:null}<span><i className="atlas-gap-key"/> Historique manquant</span></div>
+    <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Évolution du patrimoine selon les dates réelles" onMouseLeave={()=>setHoverDate(null)} onMouseMove={event=>{
+      const svg=event.currentTarget;
+      const point=svg.createSVGPoint(); point.x=event.clientX; point.y=event.clientY;
+      const matrix=svg.getScreenCTM(); if(!matrix)return;
+      const local=point.matrixTransform(matrix.inverse());
+      setHoverDate(start+Math.max(0,Math.min(1,(local.x-left)/(right-left)))*(todayMs-start));
+    }}>
+      {scale.ticks.map(value=><g key={value}><line className="atlas-chart-grid" x1={left} x2={right} y1={y(value)} y2={y(value)}/><text x={left-12} y={y(value)+4} textAnchor="end">{formatChartAxisEuro(value,isPrivacyMode)}</text></g>)}
+      {ticks.map(time=><text key={time} x={x(time)} y={bottom+24} textAnchor="middle">{new Date(time).toLocaleDateString("fr-FR",{month:"short",year:"2-digit",timeZone:"UTC",day:monthTicks.length?undefined:"numeric"})}</text>)}
+      {showCapital && capitalPoints.length>1 ? <path d={path(capitalPoints)} className="atlas-capital-line"/>:null}
+      {data.slice(1).map((p,i)=><path key={p.time} d={path([data[i],p])} className={p.time-data[i].time>45*day?"atlas-wealth-line atlas-missing-line":"atlas-wealth-line"}/>)}
+      {data.map(p=><circle key={p.time} cx={x(p.time)} cy={y(p.value)} r={p.time===todayMs?5:2.4} className="atlas-wealth-dot"><title>{p.date} · {displayEuro(p.value,isPrivacyMode)}</title></circle>)}
+      {hoverDate!==null?<g><line x1={x(selected.time)} x2={x(selected.time)} y1={top} y2={bottom} className="atlas-chart-cursor"/><circle cx={x(selected.time)} cy={y(selected.value)} r={5} className="atlas-wealth-dot"/></g>:null}
+    </svg>
+    <p className="muted atlas-chart-foot">{data.length} valorisation(s), dont la valeur actuelle. {gaps || data[0].time-start>45*day ? "Les intervalles de plus de 45 jours sans valorisation ne sont pas reconstitués. Pointillés = mesures manquantes." : "Les points correspondent aux mesures enregistrées."}{data.length===1?" Pas d’autre mesure disponible sur cette période.":""}</p>
+  </div>;
+}
+
+function TradeStatistics({stats,isPrivacyMode}:{stats:ReturnType<typeof summarizeTrades>;isPrivacyMode:boolean}) {
+  const money=(v:number|null)=>v===null?"—":displayEuro(v,isPrivacyMode);
+  const pct=(v:number|null)=>v===null?"—":formatSignedPercent(v);
+  const entries = [
+    ["Trades clôturés", String(stats.closed), stats.open+" en cours"],
+    ["Taux de réussite", stats.winRate===null?"—":formatUnsignedPercent(stats.winRate), stats.winners+" gagnants · "+stats.losers+" perdants · "+stats.flat+" neutres"],
+    ["Rendement moyen", pct(stats.avgReturn), "moyenne simple par trade"],
+    ["Capital moyen engagé", money(stats.avgInvested), "achats et renforcements"],
+    ["Gain moyen", money(stats.avgGain), "net des frais d’ordres"],
+    ["Rendement pondéré", pct(stats.weightedReturn), "gain / capital total engagé"],
+    ["Gain moyen gagnant", money(stats.avgWin), "trades gagnants"],
+    ["Perte moyenne", money(stats.avgLoss), "trades perdants"],
+    ["Profit factor", stats.profitFactor===null?(stats.winners>0?"∞":"—"):stats.profitFactor.toFixed(2), "gains / pertes absolues"],
+    ["Durée moyenne", stats.avgDays===null?"—":stats.avgDays.toFixed(1)+" j", "achat initial à clôture"],
+    ["Meilleur trade",pct(stats.best),"rendement net"],
+    ["Pire trade",pct(stats.worst),"rendement net"],
+    ["Capital total engagé", money(stats.totalInvested), "inclut les capitaux réinvestis"],
+    ["Frais des trades clôturés", money(stats.closedFees), "déjà déduits des gains"],
+  ];
+  return <div className="atlas-trade-stat-grid">{entries.map(([label,value,note])=><div key={label}><small>{label}</small><strong>{value}</strong><span>{note}</span></div>)}</div>;
+}
+
+function TradeHistory({trades,issues,isPrivacyMode}:{trades:Trade[];issues:number;isPrivacyMode:boolean}) {
+  const [filter,setFilter]=useState<"all"|"open"|"closed">("all");
+  const [search,setSearch]=useState("");
+  const [sort,setSort]=useState<"gain"|"return"|"name">("gain");
+  const [expanded,setExpanded]=useState<Set<string>>(new Set());
+  const money=(v:number|null)=>v===null?"—":displayEuro(v,isPrivacyMode);
+  const pct=(v:number|null)=>v===null?"—":formatSignedPercent(v);
+  const grouped=new Map<string,Trade[]>();
+  for (const trade of trades) {
+    if (filter==="open" && trade.closed || filter==="closed" && !trade.closed) continue;
+    if (!(trade.asset+" "+trade.ticker+" "+trade.account).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())) continue;
+    const key=tradeKey(trade.accountId,trade.securityId);
+    grouped.set(key,[...(grouped.get(key)??[]),trade]);
+  }
+  const groups=[...grouped.entries()].map(([key,rows])=>{
+    const valid=rows.filter(t=>tradeReturn(t)!==null);
+    const gain=valid.reduce((sum,t)=>sum+tradeResult(t)!,0);
+    const capital=valid.reduce((sum,t)=>sum+t.invested,0);
+    const points=valid.reduce((sum,t)=>sum+tradeReturn(t)!,0);
+    return {key,rows:rows.sort((a,b)=>a.opened.localeCompare(b.opened)),gain,points,weighted:capital>0?gain/capital*100:null,valid:valid.length};
+  }).sort((a,b)=>sort==="name"?a.rows[0].asset.localeCompare(b.rows[0].asset):sort==="return"?(b.weighted??-Infinity)-(a.weighted??-Infinity):b.gain-a.gain);
+  return <article className="card atlas-trade-history">
+    <div className="card-header"><div><h2>Historique des trades</h2><p className="muted">Un trade commence au premier achat et se termine à la vente complète. Les renforcements et ventes partielles restent dans le même cycle.</p></div><strong>{trades.length} trades</strong></div>
+    <div className="atlas-trade-controls">
+      <div className="atlas-period-switch">{(["all","open","closed"] as const).map(f=><button type="button" key={f} aria-pressed={filter===f} onClick={()=>setFilter(f)}>{f==="all"?"Tous":f==="open"?"En cours":"Clôturés"}</button>)}</div>
+      <input aria-label="Rechercher un actif" placeholder="Rechercher un actif…" value={search} onChange={e=>setSearch(e.target.value)}/>
+      <select aria-label="Classer les actifs" value={sort} onChange={e=>setSort(e.target.value as typeof sort)}><option value="gain">Gain en €</option><option value="return">Rendement pondéré</option><option value="name">Nom de l’actif</option></select>
+      <button type="button" onClick={()=>setExpanded(expanded.size?new Set():new Set(groups.map(g=>g.key)))}>{expanded.size?"Tout replier":"Tout déplier"}</button>
+    </div>
+    <div className="performance-engine-table-scroll"><table className="performance-breakdown-table atlas-trade-table"><thead><tr><th>Actif / compte</th><th>Trades</th><th>Gain net connu</th><th>Somme des rendements</th><th>Rendement pondéré</th></tr></thead><tbody>
+    {groups.map(g=><Fragment key={g.key}>
+      <tr className="atlas-trade-group"><td><button type="button" aria-expanded={expanded.has(g.key)} onClick={()=>setExpanded(old=>{const next=new Set(old); if(next.has(g.key))next.delete(g.key);else next.add(g.key);return next;})}>{expanded.has(g.key)?"▾":"▸"} {g.rows[0].asset}<small>{g.rows[0].ticker} · {g.rows[0].account}</small></button></td><td>{g.rows.length} <small>{g.rows.filter(t=>!t.closed).length} en cours</small></td><td className={g.gain>=0?"positive":"negative"}>{money(g.valid?g.gain:null)}{g.valid<g.rows.length?<small>Partiel</small>:null}</td><td>{g.valid?pct(g.points):"—"}</td><td>{pct(g.weighted)}</td></tr>
+      {expanded.has(g.key)?<tr><td colSpan={5}><div className="atlas-trade-detail"><table><thead><tr><th>Cycle</th><th>Entrée / sortie</th><th>Capital engagé</th><th>Ventes nettes</th><th>Réalisé connu</th><th>Valeur restante</th><th>Frais</th><th>Gain / rendement</th></tr></thead><tbody>
+      {g.rows.map((t,i)=>{const gain=tradeResult(t);return <tr key={t.id}><td>#{i+1}<small>{t.closed?"Clôturé":"En cours"}{t.estimatedOpening?" · ouverture reconstituée":""}{t.incomplete?" · historique incomplet":""}</small></td><td>{t.opened||"Inconnue"}<small>{t.closed??"—"}</small></td><td>{money(t.invested)}</td><td>{money(t.proceeds)}</td><td>{money(t.realized)}</td><td>{money(t.closed?0:t.currentValue)}</td><td>{money(t.fees)}</td><td className={gain===null?"":gain>=0?"positive":"negative"}>{money(gain)}<small>{pct(tradeReturn(t))}</small></td></tr>})}
+      </tbody></table></div></td></tr>:null}
+    </Fragment>)}
+    </tbody></table></div>
+    {!groups.length?<p className="muted">Aucun trade pour ce filtre.</p>:null}
+    <p className="muted atlas-chart-foot">Les rendements s’additionnent en points (10 % + 10 % = 20 points), sans être un rendement composé. Le rendement pondéré divise le gain net par le capital engagé. Dividendes non inclus.{issues?" Des données manquantes empêchent de chiffrer certains cycles.":""}</p>
+  </article>;
 }
 
 function PositionsPage({
+  accounts,
+  transactions,
   isPrivacyMode,
   positions,
   positionsError,
   priceUpdateSummary,
 }: {
+  accounts: DashboardData["accounts"];
+  transactions: DbTransaction[];
   isPrivacyMode: boolean;
   positions: PositionPageRow[];
   positionsError: string | null;
   priceUpdateSummary: PriceUpdateSummary | null;
 }) {
+  const history = useMemo(() => buildTrades(transactions, positions, new Set(accounts.map(account => account.id))), [accounts, transactions, positions]);
   const totalValue = positions.reduce((sum, position) => sum + position.value, 0);
   const totalCost = positions.reduce((sum, position) => sum + position.cost, 0);
   const totalPerformance = totalValue - totalCost;
@@ -4808,7 +4787,7 @@ function PositionsPage({
       <div className="title-block page-title-row">
         <div>
           <h1>Positions</h1>
-          <p>Vue de contrôle des quantités, cours, valeurs et performances par actif.</p>
+          <p>Positions ouvertes, historique complet des trades et classement par actif.</p>
         </div>
       </div>
 
@@ -4873,6 +4852,7 @@ function PositionsPage({
           </tbody>
         </table>
       </article>
+      <TradeHistory trades={history.trades} issues={history.issues} isPrivacyMode={isPrivacyMode} />
     </section>
   );
 }
