@@ -169,6 +169,8 @@ export async function invoke<T>(command: string, args?: InvokeArgs): Promise<T> 
       const history = marketHistory(String(args?.symbol ?? "AI.PA"), "1M");
       return { symbol: history.symbol, price: history.current_price, source: "demo", used_symbol: history.symbol } as T;
     }
+    case "get_usd_eur_rate":
+      return {date:String(args?.date??""),rate:0.92,source:"Démonstration · taux fictif"} as T;
     case "backfill_portfolio_history":
       return {assets:0,imported:0,errors:["Mode démonstration : aucun cours réel téléchargé."]} as T;
     case "update_open_position_prices":
