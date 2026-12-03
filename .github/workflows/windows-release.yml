@@ -1,0 +1,46 @@
+name: Atlas Windows release
+on:
+  push:
+    branches: [master]
+    paths:
+      - "apps/desktop/src-tauri/tauri.conf.json"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: atlas-windows-release
+  cancel-in-progress: false
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+      - run: npm ci
+        working-directory: apps/desktop
+      - run: npm run check
+        working-directory: apps/desktop
+      - run: node --experimental-strip-types --test tests/*.test.mjs
+        working-directory: apps/desktop
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: apps/desktop
+          tagName: v__VERSION__-alpha
+          releaseName: Atlas Portfolio v__VERSION__ alpha
+          releaseBody: |
+            Version de test Windows : historique complet des trades, statistiques avancées, graphique chronologique et enregistrement des valorisations.
+            Le graphique des apports nets est facultatif. Sauvegardez vos données locales avant installation.
+            Installateur x64 non signé. Les données restent sur votre PC.
+          releaseDraft: false
+          prerelease: true
+          args: --bundles nsis
