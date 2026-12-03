@@ -8,6 +8,8 @@ import SectorAllocationCard from "./SectorAllocationCard";
 import { monthlyContribution } from "./mocks/mockPortfolio";
 import { formatEuro, getAllocationRows, getPositionRows, getPortfolioSummary } from "./core/portfolioCalculations";
 import {
+  backfillPortfolioHistory,
+  type HistoryBackfillSummary,
   createAccount,
   createCashTransaction,
   createSecurity,
@@ -494,6 +496,16 @@ function App() {
     }
   }, [draftScopeAccountIds, managedAccounts]);
 
+  const [historyBackfillBusy,setHistoryBackfillBusy]=useState(false);
+  const [historyBackfillResult,setHistoryBackfillResult]=useState<HistoryBackfillSummary|null>(null);
+  const [historyBackfillError,setHistoryBackfillError]=useState<string|null>(null);
+  const recoverHistory=useCallback(async()=>{
+    setHistoryBackfillBusy(true);setHistoryBackfillError(null);setHistoryBackfillResult(null);
+    try {const result=await backfillPortfolioHistory();setHistoryBackfillResult(result);await refreshData();}
+    catch(e){setHistoryBackfillError(String(e));}
+    finally{setHistoryBackfillBusy(false);}
+  },[refreshData]);
+
   const refreshOpenPositionPrices = useCallback(async (silent = false) => {
     setIsUpdatingPrices(true);
 
@@ -919,6 +931,7 @@ function App() {
                 snapshots={chartSnapshots}
                 isUpdatingPrices={isUpdatingPrices}
                 onPriceRefresh={handleManualPriceRefresh}
+                historyRecovery={<HistoryRecovery busy={historyBackfillBusy} result={historyBackfillResult} error={historyBackfillError} onRecover={()=>void recoverHistory()} />}
                 onNavigate={setCurrentPage}
                 priceUpdateError={priceUpdateError}
                 priceUpdateSummary={priceUpdateSummary}
@@ -983,6 +996,7 @@ function App() {
           {(visitedPages.has("Performance") || currentPage === "Performance") ? (
             <div className="cached-page" hidden={currentPage !== "Performance"}>
               <MemoPerformancePage
+                historyRecovery={<HistoryRecovery busy={historyBackfillBusy} result={historyBackfillResult} error={historyBackfillError} onRecover={()=>void recoverHistory()} />}
                 accounts={accounts}
                 isPrivacyMode={isPrivacyMode}
                 positions={visiblePositionsPageRows}
@@ -1489,6 +1503,7 @@ function OverviewPage({
 }
 
 function DashboardPage({
+  historyRecovery,
   accounts,
   allocationRows,
   databaseError,
@@ -1505,6 +1520,7 @@ function DashboardPage({
   summary,
   snapshots,
 }: {
+  historyRecovery: React.ReactNode;
   accounts: DashboardData["accounts"];
   allocationRows: AllocationDisplayRow[];
   databaseError: string | null;
@@ -1591,6 +1607,7 @@ function DashboardPage({
                 period={chartPeriod}
                 snapshots={snapshots}
               />
+            {historyRecovery}
             ) : (
               <div className="portfolio-chart-empty-state">
                 <strong>Historique insuffisant pour ce périmètre</strong>
@@ -4197,6 +4214,7 @@ function buildDetailedPerformanceLedger(
 }
 
 function PerformancePage({
+  historyRecovery,
   accounts,
   isPrivacyMode,
   positions,
@@ -4204,6 +4222,7 @@ function PerformancePage({
   summary,
   transactions,
 }: {
+  historyRecovery: React.ReactNode;
   accounts: DashboardData["accounts"];
   isPrivacyMode: boolean;
   positions: PositionPageRow[];
@@ -4287,6 +4306,7 @@ function PerformancePage({
               {label:"Plus-value réalisée",value:displayEuro(ledger.realizedGain,isPrivacyMode),note:"Net des frais d’ordres",tone:ledger.realizedGain>=0?"positive":"negative"},
             ]}
           />
+          {historyRecovery}
         </article>
 
         <article className="signature-performance-origin performance-composition-card">
@@ -4578,6 +4598,15 @@ function parseChartTimestamp(value: string) {
   return Number.isFinite(timestamp) ? timestamp : null;
 }
 
+function HistoryRecovery({busy,result,error,onRecover}:{busy:boolean;result:HistoryBackfillSummary|null;error:string|null;onRecover:()=>void}) {
+  return <div className="signature-history-recovery">
+    <button className="secondary-action" type="button" disabled={busy} onClick={onRecover}>{busy?"Récupération des cours historiques…":"Compléter l’historique"}</button>
+    <p className="muted">Récupère jusqu’à 5 ans de cours journaliers Yahoo Finance des titres achetés ou revendus, sans remplacer les cours déjà enregistrés.</p>
+    {error?<p role="alert" className="error-text">{error}</p>:null}
+    {result?<div role="status"><p>{result.imported} cours ajoutés · {result.assets} actif(s) traité(s). Le graphique est recalculé à partir du journal local.</p>{result.errors.length?<details><summary>{result.errors.length} actif(s) non récupéré(s)</summary><ul>{result.errors.map((e,i)=><li key={i}>{e}</li>)}</ul></details>:null}</div>:null}
+  </div>;
+}
+
 function PortfolioChart({
   currentTotal,
   isPrivacyMode,
@@ -4716,11 +4745,13 @@ function TradeStatistics({stats,isPrivacyMode}:{stats:ReturnType<typeof summariz
     ["Rendement moyen", pct(stats.avgReturn), "moyenne simple par trade"],
     ["Capital moyen engagé", money(stats.avgInvested), "achats et renforcements"],
     ["Gain moyen", money(stats.avgGain), "net des frais d’ordres"],
-    ["Rendement pondéré", pct(stats.weightedReturn), "gain / capital total engagé"],
+    ["Rendement pondéré net", pct(stats.weightedReturn), "gain / total des achats, réinvestissements inclus"],
+    ["Rendement pondéré avant frais", pct(stats.weightedReturnBeforeFees), "hors frais d’ordres"],
+    ["Gain net des trades clôturés", money(stats.totalGain), "hors positions ouvertes et dividendes"],
     ["Gain moyen gagnant", money(stats.avgWin), "trades gagnants"],
     ["Perte moyenne", money(stats.avgLoss), "trades perdants"],
-    ["Profit factor", stats.profitFactor===null?(stats.winners>0?"∞":"—"):stats.profitFactor.toFixed(2), "gains / pertes absolues"],
-    ["Durée moyenne", stats.avgDays===null?"—":stats.avgDays.toFixed(1)+" j", "achat initial à clôture"],
+    ["Profit factor", stats.profitFactor===null?(stats.winners>0?"∞":"—"):stats.profitFactor.toLocaleString("fr-FR",{minimumFractionDigits:2,maximumFractionDigits:2}), "gains / pertes absolues"],
+    ["Durée moyenne", stats.avgDays===null?"—":stats.avgDays.toLocaleString("fr-FR",{maximumFractionDigits:1})+" j", "achat initial à clôture"],
     ["Meilleur trade",pct(stats.best),"rendement net"],
     ["Pire trade",pct(stats.worst),"rendement net"],
     ["Capital total engagé", money(stats.totalInvested), "inclut les capitaux réinvestis"],
@@ -4732,7 +4763,7 @@ function TradeStatistics({stats,isPrivacyMode}:{stats:ReturnType<typeof summariz
 function TradeHistory({trades,issues,isPrivacyMode}:{trades:Trade[];issues:number;isPrivacyMode:boolean}) {
   const [filter,setFilter]=useState<"all"|"open"|"closed">("all");
   const [search,setSearch]=useState("");
-  const [sort,setSort]=useState<"gain"|"return"|"name">("gain");
+  const [sort,setSort]=useState<"sum"|"gain"|"return"|"name">("sum");
   const [expanded,setExpanded]=useState<Set<string>>(new Set());
   const money=(v:number|null)=>v===null?"—":displayEuro(v,isPrivacyMode);
   const pct=(v:number|null)=>v===null?"—":formatSignedPercent(v);
@@ -4749,25 +4780,25 @@ function TradeHistory({trades,issues,isPrivacyMode}:{trades:Trade[];issues:numbe
     const capital=valid.reduce((sum,t)=>sum+t.invested,0);
     const points=valid.reduce((sum,t)=>sum+tradeReturn(t)!,0);
     return {key,rows:rows.sort((a,b)=>a.opened.localeCompare(b.opened)),gain,points,weighted:capital>0?gain/capital*100:null,valid:valid.length};
-  }).sort((a,b)=>sort==="name"?a.rows[0].asset.localeCompare(b.rows[0].asset):sort==="return"?(b.weighted??-Infinity)-(a.weighted??-Infinity):b.gain-a.gain);
+  }).sort((a,b)=>sort==="name"?a.rows[0].asset.localeCompare(b.rows[0].asset):sort==="return"?(b.weighted??-Infinity)-(a.weighted??-Infinity):sort==="sum"?(b.valid?b.points:-Infinity)-(a.valid?a.points:-Infinity):b.gain-a.gain);
   return <article className="card atlas-trade-history">
     <div className="card-header"><div><h2>Historique des trades</h2><p className="muted">Un trade commence au premier achat et se termine à la vente complète. Les renforcements et ventes partielles restent dans le même cycle.</p></div><strong>{trades.length} trades</strong></div>
     <div className="atlas-trade-controls">
       <div className="atlas-period-switch">{(["all","open","closed"] as const).map(f=><button type="button" key={f} aria-pressed={filter===f} onClick={()=>setFilter(f)}>{f==="all"?"Tous":f==="open"?"En cours":"Clôturés"}</button>)}</div>
       <input aria-label="Rechercher un actif" placeholder="Rechercher un actif…" value={search} onChange={e=>setSearch(e.target.value)}/>
-      <select aria-label="Classer les actifs" value={sort} onChange={e=>setSort(e.target.value as typeof sort)}><option value="gain">Gain en €</option><option value="return">Rendement pondéré</option><option value="name">Nom de l’actif</option></select>
+      <select aria-label="Classer les actifs" value={sort} onChange={e=>setSort(e.target.value as typeof sort)}><option value="sum">Somme des rendements ↓</option><option value="gain">Gain en €</option><option value="return">Rendement pondéré</option><option value="name">Nom de l’actif</option></select>
       <button type="button" onClick={()=>setExpanded(expanded.size?new Set():new Set(groups.map(g=>g.key)))}>{expanded.size?"Tout replier":"Tout déplier"}</button>
     </div>
     <div className="performance-engine-table-scroll"><table className="performance-breakdown-table atlas-trade-table"><thead><tr><th>Actif / compte</th><th>Trades</th><th>Gain net connu</th><th>Somme des rendements</th><th>Rendement pondéré</th></tr></thead><tbody>
     {groups.map(g=><Fragment key={g.key}>
-      <tr className="atlas-trade-group"><td><button type="button" aria-expanded={expanded.has(g.key)} onClick={()=>setExpanded(old=>{const next=new Set(old); if(next.has(g.key))next.delete(g.key);else next.add(g.key);return next;})}>{expanded.has(g.key)?"▾":"▸"} {g.rows[0].asset}<small>{g.rows[0].ticker} · {g.rows[0].account}</small></button></td><td>{g.rows.length} <small>{g.rows.filter(t=>!t.closed).length} en cours</small></td><td className={g.gain>=0?"positive":"negative"}>{money(g.valid?g.gain:null)}{g.valid<g.rows.length?<small>Partiel</small>:null}</td><td>{g.valid?pct(g.points):"—"}</td><td>{pct(g.weighted)}</td></tr>
+      <tr className="atlas-trade-group"><td><button type="button" aria-expanded={expanded.has(g.key)} onClick={()=>setExpanded(old=>{const next=new Set(old); if(next.has(g.key))next.delete(g.key);else next.add(g.key);return next;})}>{expanded.has(g.key)?"▾":"▸"} {g.rows[0].asset}<small>{g.rows[0].ticker} · {g.rows[0].account}</small></button></td><td>{g.rows.length} <small>{g.rows.filter(t=>!t.closed).length} en cours</small></td><td className={g.gain>=0?"positive":"negative"}>{money(g.valid?g.gain:null)}{g.valid<g.rows.length?<small>Partiel</small>:null}</td><td className={g.valid?(g.points>=0?"positive":"negative"):""}>{g.valid?pct(g.points):"—"}</td><td>{pct(g.weighted)}</td></tr>
       {expanded.has(g.key)?<tr><td colSpan={5}><div className="atlas-trade-detail"><table><thead><tr><th>Cycle</th><th>Entrée / sortie</th><th>Capital engagé</th><th>Ventes nettes</th><th>Réalisé connu</th><th>Valeur restante</th><th>Frais</th><th>Gain / rendement</th></tr></thead><tbody>
       {g.rows.map((t,i)=>{const gain=tradeResult(t);return <tr key={t.id}><td>#{i+1}<small>{t.closed?"Clôturé":"En cours"}{t.estimatedOpening?" · ouverture reconstituée":""}{t.incomplete?" · historique incomplet":""}</small></td><td>{t.opened||"Inconnue"}<small>{t.closed??"—"}</small></td><td>{money(t.invested)}</td><td>{money(t.proceeds)}</td><td>{money(t.realized)}</td><td>{money(t.closed?0:t.currentValue)}</td><td>{money(t.fees)}</td><td className={gain===null?"":gain>=0?"positive":"negative"}>{money(gain)}<small>{pct(tradeReturn(t))}</small></td></tr>})}
       </tbody></table></div></td></tr>:null}
     </Fragment>)}
     </tbody></table></div>
     {!groups.length?<p className="muted">Aucun trade pour ce filtre.</p>:null}
-    <p className="muted atlas-chart-foot">Les rendements s’additionnent en points (10 % + 10 % = 20 points), sans être un rendement composé. Le rendement pondéré divise le gain net par le capital engagé. Dividendes non inclus.{issues?" Des données manquantes empêchent de chiffrer certains cycles.":""}</p>
+    <p className="muted atlas-chart-foot">Les rendements s’additionnent en points (10 % + 10 % = 20 points), sans être un rendement composé. Le rendement pondéré divise le gain net par le capital engagé, y compris les capitaux réinvestis ; ce n’est ni le TWR ni le rendement global du portefeuille. Dividendes non inclus.{issues?" Des données manquantes empêchent de chiffrer certains cycles.":""}</p>
   </article>;
 }
 
