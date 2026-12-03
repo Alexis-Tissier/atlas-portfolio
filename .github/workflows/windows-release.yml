@@ -38,8 +38,8 @@ jobs:
           tagName: v__VERSION__-alpha
           releaseName: Atlas Portfolio v__VERSION__ alpha
           releaseBody: |
-            Atlas Signature : interface harmonisée, transactions compactes, historique des trades et graphique TWR.
-            Reconstruction des valorisations depuis les cours locaux disponibles ; les périodes non couvertes restent signalées.
+            Atlas Signature : récupération des cours historiques journaliers, correction du défilement, classement des trades par somme des rendements.
+            Rendements pondérés avant et après frais, gain net des trades clôturés. Les historiques indisponibles restent signalés.
             Sauvegardez vos données locales avant installation. Installateur Windows x64 non signé.
           releaseDraft: false
           prerelease: true

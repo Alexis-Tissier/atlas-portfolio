@@ -145,6 +145,8 @@ struct OnlineAssetHistory {
     used_symbol: String,
     current_price: f64,
     points: Vec<OnlineAssetHistoryPoint>,
+    #[serde(skip)]
+    splits: Vec<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -878,6 +880,7 @@ fn fetch_latest_price_from_alpha_vantage(symbol: &str) -> Result<f64, String> {
 
 fn yahoo_history_range(period: &str) -> (&'static str, &'static str) {
     match period.trim().to_uppercase().as_str() {
+        "BACKFILL" => ("5y", "1d"),
         "1M" => ("1mo", "1d"),
         "6M" => ("6mo", "1d"),
         "1A" | "1Y" => ("1y", "1d"),
@@ -913,7 +916,7 @@ fn fetch_history_from_yahoo_symbol(
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126 Safari/537.36",
         )
         .header("Accept", "application/json,text/plain,*/*")
-        .query(&[("range", range), ("interval", interval)])
+        .query(&[("range", range), ("interval", interval), ("events", "splits")])
         .send()
         .map_err(|error| format!("Erreur réseau Yahoo Finance : {error}"))?
         .error_for_status()
@@ -994,6 +997,7 @@ fn fetch_history_from_yahoo_symbol(
         used_symbol: symbol.to_string(),
         current_price,
         points,
+        splits: result.get("events").and_then(|v|v.get("splits")).and_then(Value::as_object).map(|events|events.values().filter_map(|v|v.get("date").and_then(Value::as_i64)).collect()).unwrap_or_default(),
     })
 }
 
@@ -3135,6 +3139,64 @@ fn lookup_online_asset_history(
     ))
 }
 
+#[derive(Serialize)]
+struct HistoryBackfillSummary {
+    assets: usize,
+    imported: usize,
+    errors: Vec<String>,
+}
+
+// Only add past quotes, never replace local observations or current prices.
+// Yahoo's historical close is split-adjusted: skip affected assets until
+// their quantity history has been explicitly reconciled for corporate actions.
+fn backfill_history() -> Result<HistoryBackfillSummary,String> {
+    let connection=open_database()?;
+    let securities = {
+        let mut stmt=connection.prepare("SELECT s.id,s.name,s.ticker,s.currency,MIN(t.date)
+            FROM securities s JOIN transactions t ON t.security_id=s.id
+            WHERE t.type IN ('buy','sell','opening_position') AND t.date<date('now','localtime')
+            GROUP BY s.id ORDER BY s.name").map_err(|e|e.to_string())?;
+        let rows=stmt.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?))).map_err(|e|e.to_string())?;
+        rows.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())?
+    };
+    let today:String=connection.query_row("SELECT date('now','localtime')",[],|r|r.get(0)).map_err(|e|e.to_string())?;
+    let mut summary=HistoryBackfillSummary{assets:0,imported:0,errors:Vec::new()};
+    for (id,name,ticker,currency,start) in securities {
+        let result=lookup_online_asset_history(ticker.clone(),"BACKFILL".into());
+        let history=match result {Ok(h)=>h,Err(e)=>{summary.errors.push(format!("{name} : {e}"));continue;}};
+        if !history.currency.eq_ignore_ascii_case(&currency) || !currency.eq_ignore_ascii_case("EUR") {
+            summary.errors.push(format!("{name} : devise non compatible avec la valorisation EUR ({} / {currency})",history.currency));
+            continue;
+        }
+        let start_timestamp:i64=connection.query_row("SELECT COALESCE(CAST(strftime('%s', ?1) AS INTEGER),0)",[&start],|r|r.get(0)).map_err(|e|e.to_string())?;
+        if history.splits.iter().any(|&date|date>=start_timestamp) {
+            summary.errors.push(format!("{name} : division d’action détectée ; historique à vérifier"));
+            continue;
+        }
+        let tx=connection.unchecked_transaction().map_err(|e|e.to_string())?;
+        let mut count=0usize;
+        for point in history.points {
+            if !point.close.is_finite() || point.close<=0.0 { continue; }
+            let date:Option<String>=tx.query_row("SELECT date(?1,'unixepoch')",[point.timestamp],|r|r.get(0)).map_err(|e|e.to_string())?;
+            let Some(date)=date else {continue;};
+            if date<start || date>=today {continue;}
+            count+=tx.execute("INSERT INTO prices(security_id,date,close_price,currency,source)
+                SELECT ?1,?2,?3,?4,'yahoo_history'
+                WHERE NOT EXISTS(SELECT 1 FROM prices WHERE security_id=?1 AND date=?2 AND close_price>0)
+                ON CONFLICT(security_id,date,source) DO NOTHING",params![&id,&date,point.close,&currency]).map_err(|e|e.to_string())?;
+        }
+        tx.commit().map_err(|e|e.to_string())?;
+        summary.assets+=1;
+        summary.imported+=count;
+    }
+    Ok(summary)
+}
+
+#[tauri::command]
+async fn backfill_portfolio_history() -> Result<HistoryBackfillSummary,String> {
+    tauri::async_runtime::spawn_blocking(backfill_history).await.map_err(|e|e.to_string())?
+}
+
 #[tauri::command]
 fn create_security_from_online_result(input: NewOnlineSecurity) -> Result<DbSecurity, String> {
     let symbol = preferred_storage_symbol(input.symbol.trim());
@@ -5082,6 +5144,7 @@ pub fn run() {
             get_securities,
             get_positions_page,
             update_open_position_prices,
+            backfill_portfolio_history,
             create_security,
             search_online_assets,
             lookup_online_asset_history,
