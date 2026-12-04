@@ -257,7 +257,7 @@ function App() {
   const [editingNavigation,setEditingNavigation]=useState(false);
   useEffect(()=>{try{window.localStorage.setItem(favoritesKey,JSON.stringify(favorites));window.localStorage.setItem(collapsedKey,String(othersCollapsed));}catch{/* Navigation remains usable if local storage is unavailable. */}},[favorites,othersCollapsed]);
   const secondaryPages=nav.filter(item=>!favorites.includes(item));
-  const othersOpen=editingNavigation||!othersCollapsed||secondaryPages.includes(currentPage);
+  const othersOpen=editingNavigation||!othersCollapsed;
   function navigationRow(item:string,favorite:boolean){
     const active=item===currentPage,index=favorites.indexOf(item);
     return <div key={item} className={"signature-nav-row"+(active?" is-active":"")}>
@@ -739,7 +739,7 @@ function App() {
           {favorites.length===0&&<p className="signature-nav-empty">Aucun favori. Utilise Modifier pour en ajouter.</p>}
         </nav>
         <div className="sidebar-divider" />
-        <button type="button" className="signature-nav-disclosure" aria-expanded={othersOpen} aria-controls="atlas-secondary-nav" disabled={editingNavigation} onClick={()=>{if(secondaryPages.includes(currentPage)&&othersOpen){setOthersCollapsed(true);const target=favorites[0];if(target)setCurrentPage(target);else setOthersCollapsed(false);}else setOthersCollapsed(v=>!v);}}>
+        <button type="button" className="signature-nav-disclosure" aria-expanded={othersOpen} aria-controls="atlas-secondary-nav" disabled={editingNavigation} onClick={()=>setOthersCollapsed(v=>!v)}>
           <span>Autres onglets</span><span className="signature-nav-chevron" aria-hidden="true">{othersOpen?"▾":"▸"}</span>
         </button>
         <nav id="atlas-secondary-nav" className="nav signature-navigation" aria-label="Autres onglets" hidden={!othersOpen}>
