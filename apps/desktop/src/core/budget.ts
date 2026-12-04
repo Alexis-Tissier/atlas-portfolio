@@ -28,8 +28,8 @@ export function classify(op:Operation,b:Budget):Classification {
  const key=normalize(op.merchant);
  const merchant=b.merchants.find(m=>normalize(m.key)===key);
  const rule=b.rules.find(r=>normalize(r.keyword)&&normalize(op.merchant+" "+op.detail).includes(normalize(r.keyword)));
- const category=op.categoryOverride||merchant?.category||op.initialCategory||rule?.category||"À vérifier";
- let nature=op.natureOverride||merchant?.nature||op.initialNature||rule?.nature||"À vérifier";
+ const category=op.categoryOverride||merchant?.category||(op.initialCategory!=="À vérifier"?op.initialCategory:"")||rule?.category||"À vérifier";
+ let nature=op.natureOverride||merchant?.nature||(op.initialNature!=="À vérifier"?op.initialNature:"")||rule?.nature||"À vérifier";
  if(!op.natureOverride){
   if(category==="Épargne")nature="Épargne";
   else if(category==="Virements internes")nature="Transfert";
@@ -43,7 +43,7 @@ export function needsReview(op:Operation,b:Budget):boolean {
  return c.category==="À vérifier"||c.nature==="À vérifier"||(!op.categoryOverride&&!op.natureOverride&&!!m&&m.confidence!=="Fiable");
 }
 export function summary(ops:Operation[],b:Budget){
- let income=0,fixed=0,variable=0,savings=0,refunds=0,transfers=0,unclassified=0,other=0,review=0;
+ let income=0,fixed=0,variable=0,savings=0,refunds=0,transfers=0,transfersReceived=0,unclassified=0,other=0,review=0;
  const spending=new Map<string,number>();
  for(const o of ops){
   const {category,nature}=classify(o,b), a=o.amountCents;
@@ -52,14 +52,14 @@ export function summary(ops:Operation[],b:Budget){
    case "Revenu":income+=a;break;
    case "Fixe":fixed-=a;spending.set(category,(spending.get(category)||0)-a);break;
    case "Variable":variable-=a;spending.set(category,(spending.get(category)||0)-a);break;
-   case "Épargne":savings+=Math.max(0,-a);if(a>0)transfers+=a;break;
+   case "Épargne":savings+=Math.max(0,-a);if(a>0){transfers+=a;transfersReceived+=a;}break;
    case "Remboursement":refunds+=a;break;
-   case "Transfert":transfers+=a;break;
+   case "Transfert":transfers+=a;if(a>0)transfersReceived+=a;break;
    case "Hors budget":other+=a;break;
    default:unclassified+=a;
   }
  }
- return {income,fixed,variable,savings,refunds,transfers,unclassified,other,review,balance:income+refunds-fixed-variable-savings,spending:[...spending.entries()].sort((a,b)=>b[1]-a[1])};
+ return {income,fixed,variable,savings,refunds,transfers,transfersReceived,unclassified,other,review,balance:income+refunds-fixed-variable-savings,spending:[...spending.entries()].sort((a,b)=>b[1]-a[1])};
 }
 function locate(rows:Row[],keys:string[]){
  return rows.findIndex(row=>keys.every(key=>row.some(v=>normalize(v)===normalize(key))));
