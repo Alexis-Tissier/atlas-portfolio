@@ -140,6 +140,7 @@ export async function invoke<T>(command: string, args?: InvokeArgs): Promise<T> 
   await new Promise((resolve) => setTimeout(resolve, command.startsWith("get_") ? 35 : 80));
 
   switch (command) {
+    case "get_budget_link": return {link:null,preview:null,demo:true} as T;
     case "get_budget_state": return demoBudget as T;
     case "save_budget_state": demoBudget=args?.state; return undefined as T;
     case "get_accounts":

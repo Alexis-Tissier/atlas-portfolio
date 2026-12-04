@@ -5429,6 +5429,32 @@ pub fn run() {
 #[cfg(test)]
 mod signature_history_tests {
     use super::*;
+    #[test]
+    fn budget_link_only_new_rows_and_idempotent_transfer() {
+        let mut c=Connection::open_in_memory().unwrap();
+        c.execute_batch(INITIAL_SCHEMA).unwrap();
+        c.execute_batch("INSERT INTO accounts(id,name,type,cash_balance) VALUES('c','Current','current_account',1000),('l','Savings','livret_a',500),('p','PEA','pea',100);").unwrap();
+        let mk=|ops:Vec<Value>|serde_json::json!({"version":1,"operations":ops,"rules":[],"merchants":[],"categories":[],"imports":[]});
+        let old=serde_json::json!({"id":"old","account":"Bank","date":"2025-01-01","amountCents":-10000,"counterparty":"Livret A"});
+        save_budget_to(&c,mk(vec![old.clone()])).unwrap();
+        let l=configure_budget_link(&c,"Bank".into(),"c".into(),"l".into(),"2025-01-01".into()).unwrap();
+        assert_eq!(budget_pending(&c,&l).unwrap().0.count,0);
+        let outgoing=serde_json::json!({"id":"out","account":"Bank","date":"2025-01-02","amountCents":-20000,"counterparty":"Livret A"});
+        let incoming=serde_json::json!({"id":"in","account":"Bank","date":"2025-01-03","amountCents":5000,"counterparty":"Livret A"});
+        let external=serde_json::json!({"id":"ext","account":"Bank","date":"2025-01-03","amountCents":-1000});
+        save_budget_to(&c,mk(vec![old,outgoing,incoming,external])).unwrap();
+        let p=budget_pending(&c,&l).unwrap().0;
+        assert_eq!((p.count,p.current_delta,p.savings_delta),(3,-16000,15000));
+        {let tx=c.transaction().unwrap();assert_eq!(apply_budget_sync(&tx,p.ids,p.current_delta,p.savings_delta).unwrap(),3);tx.commit().unwrap();}
+        assert_eq!(bank_balance(&c,"c","current_account").unwrap(),84000);
+        assert_eq!(bank_balance(&c,"l","livret_a").unwrap(),65000);
+        let l=read_budget_link(&c).unwrap().unwrap();
+        assert_eq!(budget_pending(&c,&l).unwrap().0.count,0);
+        assert_eq!(c.query_row("SELECT cash_balance FROM accounts WHERE id='p'",[],|r|r.get::<_,f64>(0)).unwrap(),100.0);
+        c.execute("UPDATE accounts SET cash_balance=cash_balance+1 WHERE id='c'",[]).unwrap();
+        assert!(budget_pending(&c,&l).unwrap().0.blocked.is_some());
+    }
+
 
     #[test]
     fn budget_storage_round_trip_and_invalid_update_preserve_investment_ledger() {

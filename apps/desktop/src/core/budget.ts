@@ -41,6 +41,7 @@ export function classify(op:Operation,b:Budget):Classification {
  return {category,nature};
 }
 export function needsReview(op:Operation,b:Budget):boolean {
+ if(op.counterparty==="Livret A")return false;
  const c=classify(op,b), m=b.merchants.find(m=>normalize(m.key)===normalize(op.merchant));
  return c.category==="À vérifier"||c.nature==="À vérifier"||(!op.categoryOverride&&!op.natureOverride&&!!m&&m.confidence!=="Fiable");
 }
