@@ -1,0 +1,51 @@
+name: Atlas iOS prototype
+on:
+  push:
+    branches: [atlas-ios-prototype]
+    paths:
+      - 'apps/ios/**'
+      - '.github/workflows/ios-prototype.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install cryptography
+      - name: Generate fictitious encrypted sample
+        run: python apps/ios/export_atlas.py --demo --output "$RUNNER_TEMP/Atlas-Demo.atlasenc"
+      - name: Test interoperability and tamper rejection
+        run: |
+          swiftc apps/ios/Sources/Snapshot.swift apps/ios/tests/main.swift -o "$RUNNER_TEMP/test-crypto"
+          "$RUNNER_TEMP/test-crypto" "$RUNNER_TEMP/Atlas-Demo.atlasenc"
+      - name: Build native iOS app
+        working-directory: apps/ios
+        run: |
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+          xcodegen generate
+          xcodebuild -project AtlasMobile.xcodeproj -scheme AtlasMobile -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/atlas-build" CODE_SIGNING_ALLOWED=NO build
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$RUNNER_TEMP/atlas-build/Build/Products/Release-iphoneos/AtlasMobile.app" "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa"
+          zip -qr "$RUNNER_TEMP/Atlas-iOS-0.0.1.ipa" Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Atlas-iOS-prototype
+          path: |
+            ${{ runner.temp }}/Atlas-iOS-0.0.1.ipa
+            ${{ runner.temp }}/Atlas-Demo.atlasenc
+            apps/ios/export_atlas.py
+          retention-days: 7
+      - name: Publish separate prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=ios-v0.0.1-alpha-${GITHUB_RUN_NUMBER}
+          gh release create "$tag" "$RUNNER_TEMP/Atlas-iOS-0.0.1.ipa" "$RUNNER_TEMP/Atlas-Demo.atlasenc" apps/ios/export_atlas.py --target "$GITHUB_SHA" --prerelease --latest=false --title "Atlas iOS — essai natif 0.0.1" --notes "Prototype SwiftUI, iOS 17+, IPA non signé à signer localement avec SideStore. Import manuel chiffré, lecture seule. Exemple fictif : atlas-demo-2026. Aucune donnée personnelle."
