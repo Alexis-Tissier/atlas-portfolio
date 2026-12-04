@@ -1,0 +1,43 @@
+.app-shell .budget-page {min-width:0;display:grid;gap:16px;}
+.app-shell .budget-tabs {display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--sig-line,#dce1e8);}
+.app-shell .budget-tabs button {border:0;border-bottom:2px solid transparent;background:transparent;color:inherit;padding:12px 14px;cursor:pointer;font:inherit;font-size:13px;}
+.app-shell .budget-tabs button[aria-selected="true"] {border-bottom-color:var(--sig-blue,#3973ab);font-weight:600;}
+.app-shell .budget-filters {display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin:6px 0;}
+.app-shell .budget-filters label {display:grid;gap:6px;min-width:130px;font-size:12px;flex:0 1 210px;}
+.app-shell .budget-filters input,.app-shell .budget-filters select {width:100%;min-width:0;border:1px solid var(--sig-line,#cbd5e1);padding:8px 10px;border-radius:4px;background:var(--sig-panel,transparent);color:inherit;font:inherit;}
+.app-shell .budget-filters input[type=checkbox] {width:auto;}
+.app-shell .budget-filters .budget-check {display:flex;align-items:center;min-height:34px;flex-basis:190px;}
+.app-shell .budget-summary {display:grid;grid-template-columns:minmax(210px,1fr) minmax(0,2fr);border:1px solid var(--sig-line,#dce1e8);padding:20px;gap:20px;background:var(--sig-panel,transparent);}
+.app-shell .budget-balance {display:grid;align-content:center;gap:8px;border-right:1px solid var(--sig-line,#dce1e8);padding-right:16px;}
+.app-shell .budget-balance p {font-size:13px;}
+.app-shell .budget-balance strong {font-size:clamp(24px,3vw,40px);font-variant-numeric:tabular-nums;}
+.app-shell .budget-balance small,.app-shell .budget-kpis span {font-size:12px;color:var(--sig-sub,#718096);}
+.app-shell .budget-kpis {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;padding:8px 0;}
+.app-shell .budget-kpis>div {display:grid;gap:7px;min-width:0;}
+.app-shell .budget-kpis strong {font-size:19px;font-variant-numeric:tabular-nums;}
+.app-shell .budget-columns {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;}
+.app-shell .budget-page .card {min-width:0;display:grid;gap:12px;}
+.app-shell .budget-category {display:grid;gap:5px;font-size:13px;}
+.app-shell .budget-category>div:first-child {display:flex;justify-content:space-between;gap:10px;}
+.app-shell .budget-track {height:7px;background:var(--sig-line,#e2e8f0);border-radius:4px;overflow:hidden;}
+.app-shell .budget-track i,.app-shell .budget-history-bars i {display:block;height:7px;background:#3d7899;border-radius:4px;}
+.app-shell .budget-history-line {display:grid;grid-template-columns:110px 1fr;gap:12px;align-items:center;font-size:12px;}
+.app-shell .budget-history-bars {display:grid;gap:4px;margin-bottom:5px;}
+.app-shell .budget-history-bars i.income {background:#548d78;}
+.app-shell .budget-history-bars i.expense {background:#b97b70;}
+.app-shell .budget-history-bars i.saving {background:#507fa8;}
+.app-shell .budget-review {display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid var(--sig-line,#dce1e8);padding:10px 14px;font-size:13px;}
+.app-shell .budget-table-wrap {overflow-x:auto;min-width:0;max-width:100%;}
+.app-shell .budget-table {width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums;}
+.app-shell .budget-table th,.app-shell .budget-table td {text-align:left;padding:10px 8px;vertical-align:middle;border-bottom:1px solid var(--sig-line,#dce1e8);}
+.app-shell .budget-table th {font-size:11px;font-weight:600;white-space:nowrap;}
+.app-shell .budget-table td small {display:block;font-size:11px;color:var(--sig-sub,#718096);max-width:320px;overflow-wrap:anywhere;}
+.app-shell .budget-table td .budget-warning {color:#b17b35;}
+.app-shell .budget-table td:has(>button) {white-space:nowrap;}
+.app-shell .budget-table td .secondary-action {padding:5px 8px;font-size:12px;}
+.app-shell .budget-actions {display:flex;flex-wrap:wrap;align-items:center;gap:10px;}
+.app-shell .budget-link {background:none;border:none;color:inherit;text-decoration:underline;cursor:pointer;}
+.app-shell .budget-tags {display:flex;flex-wrap:wrap;gap:8px;}
+.app-shell .budget-tags span {padding:5px 9px;border:1px solid var(--sig-line,#dce1e8);border-radius:3px;font-size:12px;}
+@media(max-width:950px){.app-shell .budget-summary{grid-template-columns:1fr;}.app-shell .budget-balance{border-right:none;border-bottom:1px solid var(--sig-line,#dce1e8);padding-bottom:12px;}.app-shell .budget-columns{grid-template-columns:1fr;}}
+@media(max-width:650px){.app-shell .budget-kpis{grid-template-columns:repeat(2,minmax(0,1fr));}.app-shell .budget-filters label{flex:1 1 150px;}}
