@@ -24,14 +24,21 @@ export function cents(s:string):number {
  if(!/^[+-]?\d+(?:\.\d+)?$/.test(t))throw Error("Montant invalide");
  const n=Math.round(Number(t)*100);if(!Number.isSafeInteger(n))throw Error("Montant hors limite");return n;
 }
+// A named Livret A is an internal transfer, never an investment. Exact
+// counterparty associations are learned from the locally imported journal.
+export function isLivretA(op:Operation):boolean {
+ return normalize(op.counterparty||"")==="LIVRET A"||/\bLIVRET A\b/.test(normalize([op.merchant,op.detail,op.bankSubcategory,op.initialCategory,op.categoryOverride].join(" ")));
+}
 export function classify(op:Operation,b:Budget):Classification {
  const key=normalize(op.merchant);
  const merchant=b.merchants.find(m=>normalize(m.key)===key);
  const rule=b.rules.find(r=>normalize(r.keyword)&&normalize(op.merchant+" "+op.detail).includes(normalize(r.keyword)));
- const linked=op.counterparty==="Livret A";
+ const linked=isLivretA(op);
  if(linked)return {category:"Virements internes",nature:"Transfert"};
  const category=op.categoryOverride||merchant?.category||(op.initialCategory!=="À vérifier"?op.initialCategory:"")||rule?.category||"À vérifier";
  let nature=op.natureOverride||merchant?.nature||(op.initialNature!=="À vérifier"?op.initialNature:"")||rule?.nature||"À vérifier";
+ // A specific consumption category must not inherit an investment/transfer nature from a broker rule.
+ if(op.categoryOverride&&!op.natureOverride&&!["Épargne","Virements internes","À vérifier"].includes(category)&&["Épargne","Transfert"].includes(nature))nature=op.amountCents<0?"Variable":"Remboursement";
  if(!op.natureOverride){
   if(category==="Épargne")nature="Épargne";
   else if(category==="Virements internes")nature="Transfert";
@@ -41,16 +48,17 @@ export function classify(op:Operation,b:Budget):Classification {
  return {category,nature};
 }
 export function needsReview(op:Operation,b:Budget):boolean {
- if(op.counterparty==="Livret A")return false;
+ if(isLivretA(op))return false;
  const c=classify(op,b), m=b.merchants.find(m=>normalize(m.key)===normalize(op.merchant));
  return c.category==="À vérifier"||c.nature==="À vérifier"||(!op.categoryOverride&&!op.natureOverride&&!!m&&m.confidence!=="Fiable");
 }
 export function summary(ops:Operation[],b:Budget){
- let income=0,fixed=0,variable=0,savings=0,refunds=0,transfers=0,transfersReceived=0,unclassified=0,other=0,review=0;
+ let income=0,fixed=0,variable=0,savings=0,refunds=0,transfers=0,transfersReceived=0,livretDeposits=0,livretWithdrawals=0,unclassified=0,other=0,review=0;
  const spending=new Map<string,number>();
  for(const o of ops){
   const {category,nature}=classify(o,b), a=o.amountCents;
   if(needsReview(o,b))review++;
+  if(isLivretA(o)){livretDeposits+=Math.max(0,-a);livretWithdrawals+=Math.max(0,a);}
   switch(nature){
    case "Revenu":income+=a;break;
    case "Fixe":fixed-=a;spending.set(category,(spending.get(category)||0)-a);break;
@@ -62,7 +70,8 @@ export function summary(ops:Operation[],b:Budget){
    default:unclassified+=a;
   }
  }
- return {income,fixed,variable,savings,refunds,transfers,transfersReceived,unclassified,other,review,balance:income+refunds-fixed-variable-savings,spending:[...spending.entries()].sort((a,b)=>b[1]-a[1])};
+ const beforeInvestments=income+refunds-fixed-variable;
+ return {income,fixed,variable,savings,investments:savings,refunds,transfers,transfersReceived,livretDeposits,livretWithdrawals,unclassified,other,review,beforeInvestments,balance:beforeInvestments-savings,spending:[...spending.entries()].sort((a,b)=>b[1]-a[1])};
 }
 function locate(rows:Row[],keys:string[]){
  return rows.findIndex(row=>keys.every(key=>row.some(v=>normalize(v)===normalize(key))));
@@ -143,8 +152,8 @@ export function parseBudgetSheets(sheets:Sheets,account:string,date1904=false){
 }
 export function applyImport(b:Budget,parsed:ReturnType<typeof parseBudgetSheets>,name:string,account:string){
  const merged=mergeOperations(b.operations,parsed.operations);
- const routes=new Set(merged.operations.filter(o=>o.counterparty==="Livret A").map(o=>normalize(o.account)+"|"+normalize(o.merchant)));
- const linked=merged.operations.map(o=>routes.has(normalize(o.account)+"|"+normalize(o.merchant))?{...o,counterparty:"Livret A"}:o);
+ const routes=new Set(merged.operations.filter(isLivretA).map(o=>normalize(o.account)+"|"+normalize(o.merchant)));
+ const linked=merged.operations.map(o=>isLivretA(o)||routes.has(normalize(o.account)+"|"+normalize(o.merchant))?{...o,counterparty:"Livret A"}:o);
  const rules=[...b.rules,...parsed.rules.filter(r=>!b.rules.some(x=>normalize(x.keyword)===normalize(r.keyword)))];
  const merchants=[...b.merchants,...parsed.merchants.filter(r=>!b.merchants.some(x=>normalize(x.key)===normalize(r.key)))];
  return {...b,operations:linked,rules,merchants,categories:[...new Set([...b.categories,...parsed.categories,...rules.map(x=>x.category),...merchants.map(x=>x.category),...parsed.operations.flatMap(x=>[x.initialCategory,x.categoryOverride]).filter(Boolean)])],imports:[{name,date:new Date().toISOString(),account,added:merged.added.length,duplicates:merged.duplicates.length+parsed.internalDuplicates},...b.imports]};

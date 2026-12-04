@@ -42,3 +42,16 @@ test("classified imports retain repeated bank references and learn exact savings
  assert.equal(b.operations[3].counterparty,undefined);
  assert.equal(classify(b.operations[2],b).nature,"Transfert");
 });
+
+test("Livret A inflows and outflows never count as investment; keep broker-card grocery correction",()=>{
+ const data=parseBudgetSheets([{name:"B",rows:[header,row("03/02/2026","PAY","r1","","1000"),row("04/02/2026","BROKER","r2","-100",""),row("04/02/2026","BROKER","r3","-80",""),row("04/02/2026","CRYPTO","r4","-25",""),row("05/02/2026","VIR LIVRET A","r5","-200",""),row("06/02/2026","VIR LIVRET A","r6","","100")]}],"Test");
+ let b=applyImport(emptyBudget(),data,"test.xlsx","Test");
+ b.rules=[{keyword:"PAY",category:"Salaire",nature:"Revenu"},{keyword:"BROKER",category:"Épargne",nature:"Épargne"},{keyword:"CRYPTO",category:"Épargne",nature:"Épargne"}];
+ b.operations[1]={...b.operations[1],categoryOverride:"Courses",natureOverride:"Variable"};
+ b.operations[4]={...b.operations[4],categoryOverride:"Épargne",natureOverride:"Épargne"};
+ assert.deepEqual(classify(b.operations[1],b),{category:"Courses",nature:"Variable"});
+ assert.deepEqual(classify(b.operations[4],b),{category:"Virements internes",nature:"Transfert"});
+ const s=summary(b.operations,b);
+ assert.equal(s.investments,10500);assert.equal(s.livretDeposits,20000);assert.equal(s.livretWithdrawals,10000);assert.equal(s.beforeInvestments,90000);assert.equal(s.balance,79500);
+ assert.equal(s.transfersReceived,10000);
+});
