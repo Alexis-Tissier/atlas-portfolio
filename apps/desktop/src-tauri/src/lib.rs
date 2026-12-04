@@ -1169,6 +1169,34 @@ fn current_usd_eur_rate() -> Result<f64,String> {
     historical_fx_rate(&rates,&today).map(|fx|fx.rate).ok_or_else(||"Taux USD/EUR récent indisponible".into())
 }
 
+// Budget is an independent local ledger. No investment transaction is generated.
+fn ensure_budget_table(c:&Connection)->Result<(),String>{
+    c.execute_batch("CREATE TABLE IF NOT EXISTS budget_state (
+      id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );").map_err(|e|e.to_string())
+}
+
+#[tauri::command]
+fn get_budget_state()->Result<Option<Value>,String>{
+    let c=open_database()?;ensure_budget_table(&c)?;
+    let saved:Option<String>=c.query_row("SELECT payload FROM budget_state WHERE id=1",[],|r|r.get(0)).optional().map_err(|e|e.to_string())?;
+    saved.map(|s|serde_json::from_str(&s).map_err(|e|e.to_string())).transpose()
+}
+
+#[tauri::command]
+fn save_budget_state(state:Value)->Result<(),String>{
+    if state.get("version").and_then(Value::as_i64)!=Some(1) ||
+       ["operations","rules","merchants","categories","imports"].iter().any(|k|!state.get(*k).is_some_and(Value::is_array)) {
+        return Err("Structure du budget invalide".into());
+    }
+    let payload=serde_json::to_string(&state).map_err(|e|e.to_string())?;
+    if payload.len()>50*1024*1024{return Err("Budget trop volumineux".into());}
+    let c=open_database()?;ensure_budget_table(&c)?;
+    c.execute("INSERT INTO budget_state(id,payload) VALUES(1,?1)
+      ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,updated_at=CURRENT_TIMESTAMP",[payload]).map_err(|e|e.to_string())?;
+    Ok(())
+}
+
 #[tauri::command]
 async fn get_usd_eur_rate(date:String) -> Result<FxRate,String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -5255,6 +5283,8 @@ pub fn run() {
             update_open_position_prices,
             backfill_portfolio_history,
             get_usd_eur_rate,
+            get_budget_state,
+            save_budget_state,
             create_security,
             search_online_assets,
             lookup_online_asset_history,
