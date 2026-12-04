@@ -2,6 +2,7 @@ import { Fragment, FormEvent, memo, useCallback, useEffect, useMemo, useState, u
 import { invoke } from "@tauri-apps/api/core";
 import "./App.css";
 import "./Signature.css";
+import BudgetPage from "./BudgetPage";
 import { buildTimeWeightedReturn, buildGainOnContributions } from "./core/timeWeightedReturn";
 import { buildTrades, chronologicalTransactions, summarizeTrades, tradeKey, tradeResult, tradeReturn, type Trade } from "./core/tradeAnalytics";
 import SectorAllocationCard from "./SectorAllocationCard";
@@ -56,6 +57,7 @@ const nav = [
   "Transactions",
   "Répartition",
   "Performance",
+  "Budget",
   "Recommandations",
   "Prévisionnel",
   "Journal",
@@ -1006,6 +1008,12 @@ function App() {
                 summary={summary}
                 transactions={visibleTransactions}
               />
+            </div>
+          ) : null}
+
+          {(visitedPages.has("Budget") || currentPage === "Budget") ? (
+            <div className="cached-page" hidden={currentPage !== "Budget"}>
+              <BudgetPage isPrivacyMode={isPrivacyMode}/>
             </div>
           ) : null}
 
