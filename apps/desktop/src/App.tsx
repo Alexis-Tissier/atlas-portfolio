@@ -2,6 +2,8 @@ import { Fragment, FormEvent, memo, useCallback, useEffect, useMemo, useState, u
 import { invoke } from "@tauri-apps/api/core";
 import "./App.css";
 import "./Signature.css";
+import {favoritesKey,collapsedKey,sanitizeFavorites,moveFavorite,toggleFavorite} from "./core/navigationPreferences";
+import BudgetPage from "./BudgetPage";
 import { buildTimeWeightedReturn, buildGainOnContributions } from "./core/timeWeightedReturn";
 import { buildTrades, chronologicalTransactions, summarizeTrades, tradeKey, tradeResult, tradeReturn, type Trade } from "./core/tradeAnalytics";
 import SectorAllocationCard from "./SectorAllocationCard";
@@ -56,9 +58,12 @@ const nav = [
   "Transactions",
   "Répartition",
   "Performance",
+  "Budget",
   "Recommandations",
   "Prévisionnel",
   "Journal",
+  "Importer / Exporter",
+  "Paramètres",
 ];
 
 type TransactionFormType = "deposit" | "withdrawal" | "transfer" | "buy" | "sell" | "dividend" | "fee";
@@ -242,6 +247,27 @@ type RecommendationPlan = {
 
 function App() {
   const [currentPage, setCurrentPage] = useState("Portefeuille");
+  const [favorites,setFavorites]=useState<string[]>(()=>{
+    try{return sanitizeFavorites(JSON.parse(window.localStorage.getItem(favoritesKey)??"null"),nav);}
+    catch{return sanitizeFavorites(null,nav);}
+  });
+  const [othersCollapsed,setOthersCollapsed]=useState(()=>{
+    try{return window.localStorage.getItem(collapsedKey)!=="false";}catch{return true;}
+  });
+  const [editingNavigation,setEditingNavigation]=useState(false);
+  useEffect(()=>{try{window.localStorage.setItem(favoritesKey,JSON.stringify(favorites));window.localStorage.setItem(collapsedKey,String(othersCollapsed));}catch{/* Navigation remains usable if local storage is unavailable. */}},[favorites,othersCollapsed]);
+  const secondaryPages=nav.filter(item=>!favorites.includes(item));
+  const othersOpen=editingNavigation||!othersCollapsed;
+  function navigationRow(item:string,favorite:boolean){
+    const active=item===currentPage,index=favorites.indexOf(item);
+    return <div key={item} className={"signature-nav-row"+(active?" is-active":"")}>
+      <button type="button" className={active?"nav-link active":"nav-link"} aria-current={active?"page":undefined} onClick={()=>setCurrentPage(item)}>{item}</button>
+      {editingNavigation&&<div className="signature-nav-controls">
+        {favorite&&<><button type="button" title="Monter" aria-label={"Monter "+item} disabled={index===0} onClick={()=>setFavorites(prev=>moveFavorite(prev,item,-1))}>↑</button><button type="button" title="Descendre" aria-label={"Descendre "+item} disabled={index===favorites.length-1} onClick={()=>setFavorites(prev=>moveFavorite(prev,item,1))}>↓</button></>}
+        <button type="button" className={favorite?"is-favorite":""} aria-pressed={favorite} title={favorite?"Retirer des favoris":"Ajouter aux favoris"} aria-label={(favorite?"Retirer des favoris : ":"Ajouter aux favoris : ")+item} onClick={()=>setFavorites(prev=>toggleFavorite(prev,item))}>{favorite?"★":"☆"}</button>
+      </div>}
+    </div>;
+  }
   const [visitedPages, setVisitedPages] = useState<Set<string>>(
     () => new Set(["Portefeuille"]),
   );
@@ -704,33 +730,22 @@ function App() {
     <div className={isDarkMode ? "app-shell dark" : "app-shell"}>
       <aside className="sidebar">
         <div className="signature-brand"><strong>Atlas.</strong><small>PORTFOLIO</small></div>
-        <div className="signature-nav-label">GESTION</div>
-        <nav className="nav">
-          {nav.map((item) => (
-            <button
-              className={item === currentPage ? "nav-link active" : "nav-link"}
-              key={item}
-              onClick={() => setCurrentPage(item)}
-            >
-              {item}
-            </button>
-          ))}
+        <div className="signature-nav-heading">
+          <span className="signature-nav-label">FAVORIS</span>
+          <button type="button" className="signature-nav-edit" aria-pressed={editingNavigation} onClick={()=>setEditingNavigation(v=>!v)}>{editingNavigation?"Terminer":"Modifier"}</button>
+        </div>
+        <nav className="nav signature-navigation" aria-label="Favoris">
+          {favorites.map(item=>navigationRow(item,true))}
+          {favorites.length===0&&<p className="signature-nav-empty">Aucun favori. Utilise Modifier pour en ajouter.</p>}
         </nav>
-
         <div className="sidebar-divider" />
-
-        <button
-          className={currentPage === "Importer / Exporter" ? "nav-link active" : "nav-link"}
-          onClick={() => setCurrentPage("Importer / Exporter")}
-        >
-          Importer / Exporter
+        <button type="button" className="signature-nav-disclosure" aria-expanded={othersOpen} aria-controls="atlas-secondary-nav" disabled={editingNavigation} onClick={()=>setOthersCollapsed(v=>!v)}>
+          <span>Autres onglets</span><span className="signature-nav-chevron" aria-hidden="true">{othersOpen?"▾":"▸"}</span>
         </button>
-        <button
-          className={currentPage === "Paramètres" ? "nav-link active" : "nav-link"}
-          onClick={() => setCurrentPage("Paramètres")}
-        >
-          Paramètres
-        </button>
+        <nav id="atlas-secondary-nav" className="nav signature-navigation" aria-label="Autres onglets" hidden={!othersOpen}>
+          {secondaryPages.map(item=>navigationRow(item,false))}
+          {secondaryPages.length===0&&<p className="signature-nav-empty">Tous les onglets sont en favoris.</p>}
+        </nav>
 
         <div className="local-data">
           <span className={dashboardData ? "green-dot" : "warning-dot"} />
@@ -1006,6 +1021,12 @@ function App() {
                 summary={summary}
                 transactions={visibleTransactions}
               />
+            </div>
+          ) : null}
+
+          {(visitedPages.has("Budget") || currentPage === "Budget") ? (
+            <div className="cached-page" hidden={currentPage !== "Budget"}>
+              <BudgetPage isPrivacyMode={isPrivacyMode}/>
             </div>
           ) : null}
 

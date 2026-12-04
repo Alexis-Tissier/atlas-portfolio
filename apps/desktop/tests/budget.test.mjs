@@ -1,0 +1,31 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {parseBudgetSheets,applyImport,emptyBudget,mergeOperations,classify,summary,parseDate,cents} from "../src/core/budget.ts";
+const header=["Date comptabilisation","Libellé simplifié","Libellé opération","Référence","Informations complémentaires","Type opération","Catégorie banque","Sous-catégorie banque","Débit","Crédit","Date opération","Date de valeur","Pointage"];
+const row=(date,merchant,reference,debit,credit)=>[date,merchant,merchant,reference,"","Carte","Autres","",""+debit,""+credit,date,date,"0"];
+test("bank headers can occur after metadata, repeated imports are idempotent and signed debit is handled",()=>{
+ const data=parseBudgetSheets([{name:"Banque",rows:[["Relevé"],[],header,row("03/02/2026","TEST ALIMENTATION","a","-12,50",""),header,row("04/02/2026","TEST REVENU","b","","1000")]}],"Test");
+ assert.equal(data.operations.length,2);assert.equal(data.errors.length,0);assert.equal(data.operations[0].amountCents,-1250);
+ const b=applyImport(emptyBudget(),data,"test.xlsx","Test");
+ assert.equal(applyImport(b,data,"test.xlsx","Test").operations.length,2);
+ assert.equal(mergeOperations(b.operations,parseBudgetSheets([{name:"B",rows:[header,row("03/02/2026","TEST ALIMENTATION","a","-12,50","")]}],"Autre").operations).added.length,1);
+});
+test("migration reconciles raw bank rows with legacy journal, preserves one-off override and enriches bank reference",()=>{
+ const legacy=["Date","Commerçant","Détail","Dépense €","Entrée €","Catégorie banque","Pré-tri initial","Catégorie ponctuelle ▼","Catégorie retenue","Nature initiale","Nature ponctuelle ▼","Nature retenue","Mois relevé","Mois suivi (date réelle)","À vérifier ?","Notes personnelles"];
+ const data=parseBudgetSheets([{name:"Import Banque",rows:[header,row("03/02/2026","TEST","ref1","-10","")]},{name:"Opérations",rows:[legacy,["03/02/2026","TEST","TEST","10","","","Courses","Sport","Sport","Variable","","Variable","","","","note"]]}],"Test");
+ assert.equal(data.operations.length,1);assert.equal(data.internalDuplicates,1);assert.equal(data.operations[0].reference,"ref1");assert.equal(data.operations[0].note,"note");
+ const b=applyImport(emptyBudget(),data,"test.xlsx","Test");assert.equal(classify(b.operations[0],b).category,"Sport");
+});
+test("budget separates actual expenses, savings, internal transfers and refunds",()=>{
+ const data=parseBudgetSheets([{name:"B",rows:[header,row("03/02/2026","PAY","r1","","1000"),row("04/02/2026","RENT","r2","-200",""),row("04/02/2026","SAVE","r3","-100",""),row("05/02/2026","TRANSFER","r4","","50"),row("06/02/2026","REFUND","r5","","20")]}],"Test");
+ const b=applyImport(emptyBudget(),data,"test.xlsx","Test");b.rules=[{keyword:"PAY",category:"Salaire",nature:"Revenu"},{keyword:"RENT",category:"Logement",nature:"Fixe"},{keyword:"SAVE",category:"Épargne",nature:"Épargne"},{keyword:"TRANSFER",category:"Virements internes",nature:"Transfert"},{keyword:"REFUND",category:"Remboursements divers",nature:"Remboursement"}];
+ const r=summary(b.operations,b);assert.equal(r.balance,72000);assert.equal(r.transfersReceived,5000);assert.equal(r.savings,10000);assert.equal(r.review,0);
+});
+test("dates and cent amounts are parsed deterministically; malformed rows reported",()=>{
+ assert.equal(parseDate("46023"),"2026-01-01");assert.equal(parseDate("31/02/2026"),"");assert.equal(cents("1 234,56 €"),123456);
+ const data=parseBudgetSheets([{name:"B",rows:[header,row("31/02/2026","TEST","ref","-10","")]}],"Test");assert.equal(data.errors.length,1);
+});
+test("identical reference-less bank rows preserve multiplicity across repeated files",()=>{
+ const data=parseBudgetSheets([{name:"B",rows:[header,row("01/02/2026","TEST","","-5",""),row("01/02/2026","TEST","","-5","")]}],"Test");assert.equal(data.operations.length,2);
+ const b=applyImport(emptyBudget(),data,"test.xlsx","Test");assert.equal(applyImport(b,data,"test.xlsx","Test").operations.length,2);
+});

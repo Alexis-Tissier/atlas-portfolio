@@ -42,10 +42,11 @@ jobs:
           tagName: v__VERSION__-alpha
           releaseName: Atlas Portfolio v__VERSION__ alpha
           releaseBody: |
-            Conversion automatique des cotations USD en EUR, historique et cours actuels.
-            Convertisseur intégré pour les achats, ventes, frais et dividendes ; taux de la date ou taux manuel.
-            Les transactions et PRU existants sont conservés. Actualisez les cours puis complétez l’historique.
-            Comptabilité en EUR ; pas encore de gestion de soldes multidevises. Sauvegardez vos données locales.
+            Nouveau module Budget : vue mensuelle, journal des opérations, historique, commerçants, règles et import bancaire XLSX/CSV avec aperçu et détection de doublons.
+            Stockage local du budget dans SQLite, séparé du portefeuille ; sauvegardez le dossier de données avant installation.
+            Favoris personnalisables et réordonnables, menu des onglets secondaires repliable.
+            Mise en page Budget harmonisée en mode clair et sombre.
+            Import du classeur historique prévu ; vérifier l’aperçu et les lignes rejetées avant confirmation.
             Installateur Windows x64 non signé.
           releaseDraft: false
           prerelease: true
