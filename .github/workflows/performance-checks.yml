@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - "apps/desktop/src/**"
+      - "apps/desktop/src-tauri/**"
+      - "packages/db/**"
       - "apps/desktop/tests/**"
       - "apps/desktop/package*.json"
       - ".github/workflows/performance-checks.yml"
@@ -25,3 +27,12 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: node --experimental-strip-types --test tests/*.test.mjs
+  native-budget:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+      - run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib signature_history_tests
