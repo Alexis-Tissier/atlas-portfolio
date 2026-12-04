@@ -96,3 +96,5 @@
 
 .app-shell .budget-link-check{display:flex;align-items:flex-start;gap:8px;color:var(--sig-sub);max-width:90ch;line-height:1.55;}
 .app-shell .budget-link-check input{flex-shrink:0;margin-top:3px;}
+
+.app-shell .budget-before{display:flex;flex-direction:column;gap:5px;border-top:1px solid var(--sig-line);padding-top:12px;margin-top:8px;}.app-shell .budget-before span{color:var(--sig-sub);font-size:12px;}.app-shell .budget-before strong{font-size:23px!important;letter-spacing:-.4px!important;}.app-shell .budget-transfer-note{margin:0!important;color:var(--sig-sub);font-size:12px;line-height:1.5;}.app-shell .budget-page .budget-months-table{min-width:950px!important;}

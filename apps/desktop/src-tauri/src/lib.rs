@@ -1244,6 +1244,15 @@ fn budget_ops(c:&Connection)->Result<Vec<Value>,String>{
     Ok(load_budget_from(c)?.and_then(|v|v.get("operations").and_then(Value::as_array).cloned()).unwrap_or_default())
 }
 fn str_field<'a>(v:&'a Value,k:&str)->&'a str{v.get(k).and_then(Value::as_str).unwrap_or("")}
+fn budget_is_livret_a(o:&Value)->bool{
+    let normalized=|s:&str|s.split_whitespace().collect::<Vec<_>>().join(" ").to_uppercase();
+    if normalized(str_field(o,"counterparty"))=="LIVRET A"{return true;}
+    ["merchant","detail","bankSubcategory","initialCategory","categoryOverride"].iter().any(|k|{
+        let text=normalized(str_field(o,k));
+        let words:Vec<&str>=text.split(|ch:char|!ch.is_ascii_alphanumeric()&&ch!='_').filter(|w|!w.is_empty()).collect();
+        words.windows(2).any(|w|w==["LIVRET","A"])
+    })
+}
 fn check_budget_date(c:&Connection,d:&str)->Result<(),String>{
     let valid:bool=c.query_row("SELECT COALESCE(length(?1)=10 AND date(?1)=?1 AND date(?1)<=date('now','localtime'),0)",[d],|r|r.get(0)).map_err(|e|e.to_string())?;
     if !valid{return Err("Date bancaire invalide ou future".into());}Ok(())
@@ -1274,7 +1283,7 @@ fn budget_pending(c:&Connection,l:&BudgetLink)->Result<(BudgetSyncPreview,Vec<Va
         let exists:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM transactions WHERE id=?1)",[&txid],|r|r.get(0)).map_err(|e|e.to_string())?;
         if exists{return Err("Une opération bancaire est déjà dans le journal; rapprochement interrompu".into());}
         p.current_delta=p.current_delta.checked_add(amount).ok_or("Montant total hors limite")?;
-        if str_field(&o,"counterparty")=="Livret A"{p.savings_delta=p.savings_delta.checked_sub(amount).ok_or("Montant total hors limite")?;}
+        if budget_is_livret_a(&o){p.savings_delta=p.savings_delta.checked_sub(amount).ok_or("Montant total hors limite")?;}
         p.ids.push(id.to_string());ops.push(o);
     }
     p.ids.sort();ops.sort_by(|a,b|str_field(a,"date").cmp(str_field(b,"date")).then(str_field(a,"id").cmp(str_field(b,"id"))));p.count=ops.len();Ok((p,ops))
@@ -1286,7 +1295,7 @@ fn apply_budget_sync(c:&rusqlite::Transaction,expected_ids:Vec<String>,expected_
     if p.ids!=expected_ids||p.current_delta!=expected_current||p.savings_delta!=expected_savings{return Err("L’aperçu a changé : actualisez avant de confirmer".into());}
     for o in ops{
         let id=str_field(&o,"id");let amount=o["amountCents"].as_i64().ok_or("Montant invalide")?;
-        let eur=amount as f64/100.0;let linked=str_field(&o,"counterparty")=="Livret A";
+        let eur=amount as f64/100.0;let linked=budget_is_livret_a(&o);
         update_account_cash(c,&l.current_id,eur)?;
         if linked{update_account_cash(c,&l.savings_id,-eur)?;}
         let (kind,from,to,account)=if linked{
@@ -5440,7 +5449,7 @@ mod signature_history_tests {
         let l=configure_budget_link(&c,"Bank".into(),"c".into(),"l".into(),"2025-01-01".into()).unwrap();
         assert_eq!(budget_pending(&c,&l).unwrap().0.count,0);
         let outgoing=serde_json::json!({"id":"out","account":"Bank","date":"2025-01-02","amountCents":-20000,"counterparty":"Livret A"});
-        let incoming=serde_json::json!({"id":"in","account":"Bank","date":"2025-01-03","amountCents":5000,"counterparty":"Livret A"});
+        let incoming=serde_json::json!({"id":"in","account":"Bank","date":"2025-01-03","amountCents":5000,"detail":"VIREMENT LIVRET A"});
         let external=serde_json::json!({"id":"ext","account":"Bank","date":"2025-01-03","amountCents":-1000});
         save_budget_to(&c,mk(vec![old,outgoing,incoming,external])).unwrap();
         let p=budget_pending(&c,&l).unwrap().0;
