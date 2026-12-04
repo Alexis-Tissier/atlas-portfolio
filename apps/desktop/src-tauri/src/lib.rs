@@ -1176,25 +1176,33 @@ fn ensure_budget_table(c:&Connection)->Result<(),String>{
     );").map_err(|e|e.to_string())
 }
 
-#[tauri::command]
-fn get_budget_state()->Result<Option<Value>,String>{
-    let c=open_database()?;ensure_budget_table(&c)?;
+fn load_budget_from(c:&Connection)->Result<Option<Value>,String>{
+    ensure_budget_table(c)?;
     let saved:Option<String>=c.query_row("SELECT payload FROM budget_state WHERE id=1",[],|r|r.get(0)).optional().map_err(|e|e.to_string())?;
     saved.map(|s|serde_json::from_str(&s).map_err(|e|e.to_string())).transpose()
 }
 
 #[tauri::command]
-fn save_budget_state(state:Value)->Result<(),String>{
+fn get_budget_state()->Result<Option<Value>,String>{
+    load_budget_from(&open_database()?)
+}
+
+fn save_budget_to(c:&Connection,state:Value)->Result<(),String>{
     if state.get("version").and_then(Value::as_i64)!=Some(1) ||
        ["operations","rules","merchants","categories","imports"].iter().any(|k|!state.get(*k).is_some_and(Value::is_array)) {
         return Err("Structure du budget invalide".into());
     }
     let payload=serde_json::to_string(&state).map_err(|e|e.to_string())?;
     if payload.len()>50*1024*1024{return Err("Budget trop volumineux".into());}
-    let c=open_database()?;ensure_budget_table(&c)?;
+    ensure_budget_table(c)?;
     c.execute("INSERT INTO budget_state(id,payload) VALUES(1,?1)
       ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,updated_at=CURRENT_TIMESTAMP",[payload]).map_err(|e|e.to_string())?;
     Ok(())
+}
+
+#[tauri::command]
+fn save_budget_state(state:Value)->Result<(),String>{
+    save_budget_to(&open_database()?,state)
 }
 
 #[tauri::command]
@@ -5306,6 +5314,24 @@ pub fn run() {
 #[cfg(test)]
 mod signature_history_tests {
     use super::*;
+
+    #[test]
+    fn budget_storage_round_trip_and_invalid_update_preserve_investment_ledger() {
+        let c=Connection::open_in_memory().unwrap();
+        c.execute_batch(INITIAL_SCHEMA).unwrap();
+        c.execute_batch("INSERT INTO accounts(id,name,type,cash_balance) VALUES('test','Test','pea',123);").unwrap();
+        assert!(load_budget_from(&c).unwrap().is_none());
+        let state=serde_json::json!({"version":1,"operations":[{"id":"test","amountCents":-1250}],"rules":[],"merchants":[],"categories":[],"imports":[]});
+        save_budget_to(&c,state.clone()).unwrap();
+        assert_eq!(load_budget_from(&c).unwrap(),Some(state.clone()));
+        assert!(save_budget_to(&c,serde_json::json!({"version":2})).is_err());
+        assert_eq!(load_budget_from(&c).unwrap(),Some(state));
+        let balance:f64=c.query_row("SELECT cash_balance FROM accounts WHERE id='test'",[],|r|r.get(0)).unwrap();
+        assert_eq!(balance,123.0);
+        let count:i64=c.query_row("SELECT COUNT(*) FROM transactions",[],|r|r.get(0)).unwrap();
+        assert_eq!(count,0);
+    }
+
     #[test]
     fn history_recovers_quotes_without_overwriting_saved_snapshots() {
         let c=Connection::open_in_memory().unwrap();
