@@ -3,7 +3,7 @@ export const natures=["Fixe","Variable","Épargne","Transfert","Revenu","Rembour
 export type Classification={category:string;nature:string};
 export type Rule=Classification&{keyword:string};
 export type Merchant=Classification&{key:string;confidence:string};
-export type Operation={id:string;account:string;date:string;merchant:string;detail:string;reference:string;bankCategory:string;bankSubcategory:string;bankType:string;amountCents:number;initialCategory:string;initialNature:string;categoryOverride:string; natureOverride:string;note:string};
+export type Operation={id:string;account:string;date:string;merchant:string;detail:string;reference:string;bankCategory:string;bankSubcategory:string;bankType:string;amountCents:number;initialCategory:string;initialNature:string;categoryOverride:string; natureOverride:string;note:string;counterparty?:string};
 export type Budget={version:1;operations:Operation[];rules:Rule[];merchants:Merchant[];categories:string[];imports:{name:string;date:string;account:string;added:number;duplicates:number}[]};
 export type Row=string[];
 export type Sheets={name:string;rows:Row[]}[];
@@ -28,6 +28,8 @@ export function classify(op:Operation,b:Budget):Classification {
  const key=normalize(op.merchant);
  const merchant=b.merchants.find(m=>normalize(m.key)===key);
  const rule=b.rules.find(r=>normalize(r.keyword)&&normalize(op.merchant+" "+op.detail).includes(normalize(r.keyword)));
+ const linked=op.counterparty==="Livret A";
+ if(linked)return {category:"Virements internes",nature:"Transfert"};
  const category=op.categoryOverride||merchant?.category||(op.initialCategory!=="À vérifier"?op.initialCategory:"")||rule?.category||"À vérifier";
  let nature=op.natureOverride||merchant?.nature||(op.initialNature!=="À vérifier"?op.initialNature:"")||rule?.nature||"À vérifier";
  if(!op.natureOverride){
@@ -72,14 +74,14 @@ export function mergeOperations(existing:Operation[],incoming:Operation[]){
  const result=[...existing], matches=new Set<number>(), duplicates:Operation[]=[], added:Operation[]=[];
  const byRef=new Map<string,number[]>(), byFingerprint=new Map<string,number[]>();
  existing.forEach((op,i)=>{const k=refKey(op),f=stable(op);if(k)byRef.set(k,[...(byRef.get(k)||[]),i]);byFingerprint.set(f,[...(byFingerprint.get(f)||[]),i]);});
- const seenRefs=new Set<string>();
+
  for(const o of incoming){
   const ref=refKey(o);
-  if(ref&&seenRefs.has(ref)){duplicates.push(o);continue;}if(ref)seenRefs.add(ref);
+
   const sameRef=ref?(byRef.get(ref)||[]).find(i=>!matches.has(i)):undefined;
   const same= sameRef??(byFingerprint.get(stable(o))||[]).find(i=>!matches.has(i)&&(!o.reference||!existing[i].reference));
   if(same!==undefined){matches.add(same);duplicates.push(o);
-   if(o.reference&&!result[same].reference)result[same]={...result[same],reference:o.reference,bankSubcategory:o.bankSubcategory||result[same].bankSubcategory,bankType:o.bankType||result[same].bankType};
+   if((o.reference&&!result[same].reference)||(o.counterparty&&!result[same].counterparty))result[same]={...result[same],reference:result[same].reference||o.reference,counterparty:result[same].counterparty||o.counterparty,bankSubcategory:o.bankSubcategory||result[same].bankSubcategory,bankType:o.bankType||result[same].bankType};
   }else{const next={...o,id:o.id||globalThis.crypto.randomUUID()};result.push(next);added.push(next);}
  }
  return {operations:result,duplicates,added};
@@ -114,6 +116,7 @@ export function parseBudgetSheets(sheets:Sheets,account:string,date1904=false){
       o.categoryOverride=g(r,"Catégorie ponctuelle ▼");
       o.natureOverride=g(r,"Nature ponctuelle ▼");
       o.note=g(r,"Notes personnelles");
+      o.reference=g(r,"Référence");o.bankSubcategory=g(r,"Sous-catégorie banque");o.bankType=g(r,"Type opération");o.counterparty=g(r,"Compte contrepartie");
      }else{
       o.reference=g(r,"Référence");o.bankCategory=g(r,"Catégorie banque");o.bankSubcategory=g(r,"Sous-catégorie banque");o.bankType=g(r,"Type opération");
      }
@@ -139,7 +142,9 @@ export function parseBudgetSheets(sheets:Sheets,account:string,date1904=false){
 }
 export function applyImport(b:Budget,parsed:ReturnType<typeof parseBudgetSheets>,name:string,account:string){
  const merged=mergeOperations(b.operations,parsed.operations);
+ const routes=new Set(merged.operations.filter(o=>o.counterparty==="Livret A").map(o=>normalize(o.account)+"|"+normalize(o.merchant)));
+ const linked=merged.operations.map(o=>routes.has(normalize(o.account)+"|"+normalize(o.merchant))?{...o,counterparty:"Livret A"}:o);
  const rules=[...b.rules,...parsed.rules.filter(r=>!b.rules.some(x=>normalize(x.keyword)===normalize(r.keyword)))];
  const merchants=[...b.merchants,...parsed.merchants.filter(r=>!b.merchants.some(x=>normalize(x.key)===normalize(r.key)))];
- return {...b,operations:merged.operations,rules,merchants,categories:[...new Set([...b.categories,...parsed.categories,...rules.map(x=>x.category),...merchants.map(x=>x.category),...parsed.operations.flatMap(x=>[x.initialCategory,x.categoryOverride]).filter(Boolean)])],imports:[{name,date:new Date().toISOString(),account,added:merged.added.length,duplicates:merged.duplicates.length+parsed.internalDuplicates},...b.imports]};
+ return {...b,operations:linked,rules,merchants,categories:[...new Set([...b.categories,...parsed.categories,...rules.map(x=>x.category),...merchants.map(x=>x.category),...parsed.operations.flatMap(x=>[x.initialCategory,x.categoryOverride]).filter(Boolean)])],imports:[{name,date:new Date().toISOString(),account,added:merged.added.length,duplicates:merged.duplicates.length+parsed.internalDuplicates},...b.imports]};
 }

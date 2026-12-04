@@ -1205,6 +1205,118 @@ fn save_budget_state(state:Value)->Result<(),String>{
     save_budget_to(&open_database()?,state)
 }
 
+// Explicit opt-in synchronization of NEW budget movements only. Historic imports never touch balances.
+#[derive(Clone,Serialize,Deserialize)]
+struct BudgetLink {
+    source:String,current_id:String,savings_id:String,cutoff:String,
+    current_cents:i64,savings_cents:i64,ledger_stamp:String,applied:Vec<String>,
+}
+#[derive(Serialize,Clone,PartialEq,Debug)]
+struct BudgetSyncPreview { count:usize,current_delta:i64,savings_delta:i64,ids:Vec<String>, blocked:Option<String> }
+fn budget_link_table(c:&Connection)->Result<(),String>{
+    c.execute_batch("CREATE TABLE IF NOT EXISTS budget_balance_link(id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL);").map_err(|e|e.to_string())
+}
+fn read_budget_link(c:&Connection)->Result<Option<BudgetLink>,String>{
+    budget_link_table(c)?;
+    let v:Option<String>=c.query_row("SELECT payload FROM budget_balance_link WHERE id=1",[],|r|r.get(0)).optional().map_err(|e|e.to_string())?;
+    v.map(|s|serde_json::from_str(&s).map_err(|e|e.to_string())).transpose()
+}
+fn write_budget_link(c:&Connection,l:&BudgetLink)->Result<(),String>{
+    budget_link_table(c)?;
+    c.execute("INSERT INTO budget_balance_link(id,payload) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",[serde_json::to_string(l).map_err(|e|e.to_string())?]).map_err(|e|e.to_string())?;Ok(())
+}
+fn bank_balance(c:&Connection,id:&str,kind:&str)->Result<i64,String>{
+    let value:f64=c.query_row("SELECT cash_balance FROM accounts WHERE id=?1 AND type=?2 AND currency='EUR'",params![id,kind],|r|r.get(0)).map_err(|_|"Compte lié introuvable ou de type/devise incompatible".to_string())?;
+    if !value.is_finite()||value.abs()>1e12{return Err("Solde invalide".into());}Ok((value*100.0).round() as i64)
+}
+fn bank_ledger_stamp(c:&Connection,a:&str,b:&str)->Result<String,String>{
+    use std::hash::{Hash,Hasher};
+    let mut h=std::collections::hash_map::DefaultHasher::new();
+    let mut st=c.prepare("SELECT id,date,type,COALESCE(from_account_id,''),COALESCE(to_account_id,''),COALESCE(account_id,''),amount,fees,COALESCE(note,''),updated_at FROM transactions WHERE from_account_id IN (?1,?2) OR to_account_id IN (?1,?2) OR account_id IN (?1,?2) ORDER BY id").map_err(|e|e.to_string())?;
+    let mut rows=st.query(params![a,b]).map_err(|e|e.to_string())?;
+    while let Some(r)=rows.next().map_err(|e|e.to_string())? {
+        for i in [0,1,2,3,4,5,8,9] {r.get::<_,String>(i).map_err(|e|e.to_string())?.hash(&mut h);}
+        for i in [6,7] {r.get::<_,f64>(i).map_err(|e|e.to_string())?.to_bits().hash(&mut h);}
+    }
+    Ok(format!("{:016x}",h.finish()))
+}
+fn budget_ops(c:&Connection)->Result<Vec<Value>,String>{
+    Ok(load_budget_from(c)?.and_then(|v|v.get("operations").and_then(Value::as_array).cloned()).unwrap_or_default())
+}
+fn str_field<'a>(v:&'a Value,k:&str)->&'a str{v.get(k).and_then(Value::as_str).unwrap_or("")}
+fn check_budget_date(c:&Connection,d:&str)->Result<(),String>{
+    let valid:bool=c.query_row("SELECT COALESCE(length(?1)=10 AND date(?1)=?1 AND date(?1)<=date('now','localtime'),0)",[d],|r|r.get(0)).map_err(|e|e.to_string())?;
+    if !valid{return Err("Date bancaire invalide ou future".into());}Ok(())
+}
+fn configure_budget_link(c:&Connection,source:String,current_id:String,savings_id:String,cutoff:String)->Result<BudgetLink,String>{
+    if source.trim().is_empty()||current_id==savings_id{return Err("Comptes distincts obligatoires".into());}
+    check_budget_date(c,&cutoff)?;
+    if budget_ops(c)?.iter().any(|o|str_field(o,"account")==source && str_field(o,"date")>cutoff.as_str()){
+        return Err("La date de référence doit couvrir tout l’historique déjà importé pour ce compte".into());
+    }
+    let link=BudgetLink{source,current_cents:bank_balance(c,&current_id,"current_account")?,savings_cents:bank_balance(c,&savings_id,"livret_a")?,ledger_stamp:bank_ledger_stamp(c,&current_id,&savings_id)?,current_id,savings_id,cutoff,applied:vec![]};
+    write_budget_link(c,&link)?;Ok(link)
+}
+fn budget_pending(c:&Connection,l:&BudgetLink)->Result<(BudgetSyncPreview,Vec<Value>),String>{
+    let mut p=BudgetSyncPreview{count:0,current_delta:0,savings_delta:0,ids:vec![],blocked:None};
+    if bank_balance(c,&l.current_id,"current_account")?!=l.current_cents||bank_balance(c,&l.savings_id,"livret_a")?!=l.savings_cents||bank_ledger_stamp(c,&l.current_id,&l.savings_id)?!=l.ledger_stamp{
+        p.blocked=Some("Les soldes ou transactions liés ont été modifiés hors Budget. Vérifiez vos soldes bancaires puis définissez une nouvelle date de référence; aucun mouvement n’a été appliqué.".into());return Ok((p,vec![]));
+    }
+    let applied:std::collections::HashSet<&str>=l.applied.iter().map(String::as_str).collect();
+    let mut seen=std::collections::HashSet::new();let mut ops=vec![];
+    for o in budget_ops(c)?{
+        if str_field(&o,"account")!=l.source || str_field(&o,"date")<=l.cutoff.as_str() || applied.contains(str_field(&o,"id")) {continue;}
+        check_budget_date(c,str_field(&o,"date"))?;
+        let id=str_field(&o,"id");
+        if id.is_empty()||id.len()>100||!id.bytes().all(|x|x.is_ascii_alphanumeric()||x==b'-')||!seen.insert(id.to_string()){return Err("Identifiant bancaire invalide ou répété".into());}
+        let amount=o.get("amountCents").and_then(Value::as_i64).filter(|a|*a!=0&&a.unsigned_abs()<=100_000_000_000).ok_or("Montant bancaire invalide")?;
+        let txid=format!("tx-budget-{id}");
+        let exists:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM transactions WHERE id=?1)",[&txid],|r|r.get(0)).map_err(|e|e.to_string())?;
+        if exists{return Err("Une opération bancaire est déjà dans le journal; rapprochement interrompu".into());}
+        p.current_delta=p.current_delta.checked_add(amount).ok_or("Montant total hors limite")?;
+        if str_field(&o,"counterparty")=="Livret A"{p.savings_delta=p.savings_delta.checked_sub(amount).ok_or("Montant total hors limite")?;}
+        p.ids.push(id.to_string());ops.push(o);
+    }
+    p.ids.sort();ops.sort_by(|a,b|str_field(a,"date").cmp(str_field(b,"date")).then(str_field(a,"id").cmp(str_field(b,"id"))));p.count=ops.len();Ok((p,ops))
+}
+fn apply_budget_sync(c:&rusqlite::Transaction,expected_ids:Vec<String>,expected_current:i64,expected_savings:i64)->Result<usize,String>{
+    let mut l=read_budget_link(c)?.ok_or("Aucune liaison configurée")?;
+    let (p,ops)=budget_pending(c,&l)?;
+    if let Some(reason)=p.blocked{return Err(reason);}
+    if p.ids!=expected_ids||p.current_delta!=expected_current||p.savings_delta!=expected_savings{return Err("L’aperçu a changé : actualisez avant de confirmer".into());}
+    for o in ops{
+        let id=str_field(&o,"id");let amount=o["amountCents"].as_i64().ok_or("Montant invalide")?;
+        let eur=amount as f64/100.0;let linked=str_field(&o,"counterparty")=="Livret A";
+        update_account_cash(c,&l.current_id,eur)?;
+        if linked{update_account_cash(c,&l.savings_id,-eur)?;}
+        let (kind,from,to,account)=if linked{
+            if amount<0{("transfer",Some(l.current_id.as_str()),Some(l.savings_id.as_str()),None)}else{("transfer",Some(l.savings_id.as_str()),Some(l.current_id.as_str()),None)}
+        }else if amount<0{("withdrawal",Some(l.current_id.as_str()),None,Some(l.current_id.as_str()))}else{("deposit",None,Some(l.current_id.as_str()),Some(l.current_id.as_str()))};
+        c.execute("INSERT INTO transactions(id,date,type,from_account_id,to_account_id,account_id,amount,fees,note) VALUES(?1,?2,?3,?4,?5,?6,?7,0,?8)",params![format!("tx-budget-{id}"),str_field(&o,"date"),kind,from,to,account,eur.abs(),format!("Budget : {}",str_field(&o,"merchant"))]).map_err(|e|e.to_string())?;
+        l.applied.push(id.into());
+    }
+    l.current_cents=bank_balance(c,&l.current_id,"current_account")?;l.savings_cents=bank_balance(c,&l.savings_id,"livret_a")?;l.ledger_stamp=bank_ledger_stamp(c,&l.current_id,&l.savings_id)?;
+    write_budget_link(c,&l)?;Ok(p.count)
+}
+#[tauri::command]
+fn get_budget_link()->Result<Value,String>{
+    let c=open_database()?;let l=read_budget_link(&c)?;
+    let preview=if let Some(ref l)=l{Some(budget_pending(&c,l)?.0)}else{None};
+    Ok(serde_json::json!({"link":l,"preview":preview}))
+}
+#[tauri::command]
+fn set_budget_link(source:String,current_id:String,savings_id:String,cutoff:String)->Result<(),String>{
+    let mut c=open_database()?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e|e.to_string())?;
+    configure_budget_link(&tx,source,current_id,savings_id,cutoff)?;tx.commit().map_err(|e|e.to_string())
+}
+#[tauri::command]
+fn sync_budget_link(expected_ids:Vec<String>,expected_current:i64,expected_savings:i64)->Result<usize,String>{
+    let checkpoint=open_database()?;checkpoint.execute_batch("PRAGMA wal_checkpoint(FULL);").map_err(|e|e.to_string())?;drop(checkpoint);
+    let _backup=create_import_backup()?;
+    let mut c=open_database()?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e|e.to_string())?;
+    let n=apply_budget_sync(&tx,expected_ids,expected_current,expected_savings)?;tx.commit().map_err(|e|e.to_string())?;Ok(n)
+}
+
 #[tauri::command]
 async fn get_usd_eur_rate(date:String) -> Result<FxRate,String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -5293,6 +5405,9 @@ pub fn run() {
             get_usd_eur_rate,
             get_budget_state,
             save_budget_state,
+            get_budget_link,
+            set_budget_link,
+            sync_budget_link,
             create_security,
             search_online_assets,
             lookup_online_asset_history,
