@@ -42,12 +42,12 @@ jobs:
           tagName: v__VERSION__-alpha
           releaseName: Atlas Portfolio v__VERSION__ alpha
           releaseBody: |
-            Nouveau module Budget : vue mensuelle, journal des opérations, historique, commerçants, règles et import bancaire XLSX/CSV avec aperçu et détection de doublons.
-            Stockage local du budget dans SQLite, séparé du portefeuille ; sauvegardez le dossier de données avant installation.
-            Favoris personnalisables et réordonnables, menu des onglets secondaires repliable.
-            Mise en page Budget harmonisée en mode clair et sombre.
-            Import du classeur historique prévu ; vérifier l’aperçu et les lignes rejetées avant confirmation.
-            Installateur Windows x64 non signé.
+            Budget : import historique classé, conservation des références bancaires et contreparties.
+            Nouveau sous-onglet Comptes liés : rapprochement du compte courant et du Livret A après une date de référence confirmée.
+            Les anciens mouvements ne sont pas rejoués. Aperçu des variations et confirmation groupée des nouveaux mouvements uniquement.
+            Sauvegarde SQLite préalable, transaction atomique, détection des doublons et blocage si les soldes ou le journal ont été modifiés en dehors du Budget.
+            Aucun compte d’investissement n’est modifié par cette liaison. Vérifiez les soldes et les libellés associés avant la première synchronisation.
+            Sauvegardez le dossier local avant installation. Installateur Windows x64 non signé.
           releaseDraft: false
           prerelease: true
           args: --bundles nsis

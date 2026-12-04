@@ -1026,7 +1026,7 @@ function App() {
 
           {(visitedPages.has("Budget") || currentPage === "Budget") ? (
             <div className="cached-page" hidden={currentPage !== "Budget"}>
-              <BudgetPage isPrivacyMode={isPrivacyMode}/>
+              <BudgetPage isPrivacyMode={isPrivacyMode} atlasAccounts={managedAccounts} onAccountsChanged={refreshData}/>
             </div>
           ) : null}
 

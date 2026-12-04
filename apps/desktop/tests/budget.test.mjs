@@ -29,3 +29,16 @@ test("identical reference-less bank rows preserve multiplicity across repeated f
  const data=parseBudgetSheets([{name:"B",rows:[header,row("01/02/2026","TEST","","-5",""),row("01/02/2026","TEST","","-5","")]}],"Test");assert.equal(data.operations.length,2);
  const b=applyImport(emptyBudget(),data,"test.xlsx","Test");assert.equal(applyImport(b,data,"test.xlsx","Test").operations.length,2);
 });
+test("classified imports retain repeated bank references and learn exact savings routes",()=>{
+ const legacy=["Date","Commerçant","Détail","Dépense €","Entrée €","Catégorie banque","Pré-tri initial","Catégorie ponctuelle ▼","Catégorie retenue","Nature initiale","Nature ponctuelle ▼","Nature retenue","Référence","Compte contrepartie"];
+ const initial=parseBudgetSheets([{name:"Opérations",rows:[legacy,["2025-01-01","TEST SAVINGS","TEST SAVINGS","10","","","Virements internes","Virements internes","Virements internes","Transfert","Transfert","Transfert","same","Livret A"],["2025-01-01","TEST SAVINGS","TEST SAVINGS","10","","","Virements internes","Virements internes","Virements internes","Transfert","Transfert","Transfert","same","Livret A"]]}],"Test");
+ let b=applyImport(emptyBudget(),initial,"test.xlsx","Test");
+ assert.equal(b.operations.length,2);
+ assert.equal(applyImport(b,initial,"test.xlsx","Test").operations.length,2);
+ const next=parseBudgetSheets([{name:"B",rows:[header,row("02/01/2025","TEST SAVINGS","new","","5"),row("02/01/2025","TEST SAVINGS BROKER","other","-5","")]}],"Test");
+ b=applyImport(b,next,"bank.xlsx","Test");
+ assert.equal(b.operations.length,4);
+ assert.equal(b.operations[2].counterparty,"Livret A");
+ assert.equal(b.operations[3].counterparty,undefined);
+ assert.equal(classify(b.operations[2],b).nature,"Transfert");
+});
