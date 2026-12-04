@@ -135,10 +135,13 @@ function marketHistory(symbol: string, period: string) {
   return { symbol, currency: "EUR", source: "demo", used_symbol: symbol, current_price: points.at(-1)?.close ?? base, points };
 }
 
+let demoBudget:unknown=null;
 export async function invoke<T>(command: string, args?: InvokeArgs): Promise<T> {
   await new Promise((resolve) => setTimeout(resolve, command.startsWith("get_") ? 35 : 80));
 
   switch (command) {
+    case "get_budget_state": return demoBudget as T;
+    case "save_budget_state": demoBudget=args?.state; return undefined as T;
     case "get_accounts":
       return accounts.map(({ positions_value, total_value, weight, ...account }) => account) as T;
     case "get_portfolio_overview":
