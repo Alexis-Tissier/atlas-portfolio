@@ -28,8 +28,8 @@ export function classify(op:Operation,b:Budget):Classification {
  const key=normalize(op.merchant);
  const merchant=b.merchants.find(m=>normalize(m.key)===key);
  const rule=b.rules.find(r=>normalize(r.keyword)&&normalize(op.merchant+" "+op.detail).includes(normalize(r.keyword)));
- const category=op.categoryOverride||merchant?.category||rule?.category||op.initialCategory||"À vérifier";
- let nature=op.natureOverride||merchant?.nature||rule?.nature||op.initialNature||"À vérifier";
+ const category=op.categoryOverride||merchant?.category||op.initialCategory||rule?.category||"À vérifier";
+ let nature=op.natureOverride||merchant?.nature||op.initialNature||rule?.nature||"À vérifier";
  if(!op.natureOverride){
   if(category==="Épargne")nature="Épargne";
   else if(category==="Virements internes")nature="Transfert";
@@ -91,7 +91,7 @@ export function parseBudgetSheets(sheets:Sheets,account:string,date1904=false){
  let found=false;
  // A historical workbook has a classified journal. Import it before its raw bank sheet.
  const ordered=[...sheets].sort((a,b)=>Number(normalize(b.name)==="OPERATIONS")-Number(normalize(a.name)==="OPERATIONS"));
- let all:Operation[]=[];
+ let all:Operation[]=[];let internalDuplicates=0;
  for(const sheet of ordered){
   const rows=sheet.rows;
   const legacy=locate(rows,["Date","Commerçant","Dépense €","Entrée €"]);
@@ -109,10 +109,10 @@ export function parseBudgetSheets(sheets:Sheets,account:string,date1904=false){
      const o=base(date,merchant,detail,credit-debit);
      if(legacy>=0){
       o.bankCategory=g(r,"Catégorie banque");
-      o.initialCategory=g(r,"Pré-tri initial")||g(r,"Catégorie retenue");
-      o.initialNature=g(r,"Nature initiale")||g(r,"Nature retenue");
-      o.categoryOverride=g(r,"Catégorie ponctuelle ▼")||g(r,"Catégorie retenue");
-      o.natureOverride=g(r,"Nature ponctuelle ▼")||g(r,"Nature retenue");
+      o.initialCategory=g(r,"Catégorie retenue")||g(r,"Pré-tri initial");
+      o.initialNature=g(r,"Nature retenue")||g(r,"Nature initiale");
+      o.categoryOverride=g(r,"Catégorie ponctuelle ▼");
+      o.natureOverride=g(r,"Nature ponctuelle ▼");
       o.note=g(r,"Notes personnelles");
      }else{
       o.reference=g(r,"Référence");o.bankCategory=g(r,"Catégorie banque");o.bankSubcategory=g(r,"Sous-catégorie banque");o.bankType=g(r,"Type opération");
@@ -120,7 +120,7 @@ export function parseBudgetSheets(sheets:Sheets,account:string,date1904=false){
      parsed.push(o);
     }catch(e){errors.push(sheet.name+" · ligne "+(i+1)+" : "+String(e));}
    }
-   all=mergeOperations(all,parsed).operations;
+   const merged=mergeOperations(all,parsed);all=merged.operations;internalDuplicates+=merged.duplicates.length;
   }
   const rh=locate(rows,["Mot-clé","Catégorie","Nature"]);
   if(rh>=0){const g=cols(rows[rh]);for(const r of rows.slice(rh+1)){
@@ -135,11 +135,11 @@ export function parseBudgetSheets(sheets:Sheets,account:string,date1904=false){
  }
  if(!found)throw Error("Entête bancaire ou feuille Opérations introuvable.");
  operations.push(...all);
- return {operations,rules,merchants,categories:customCategories,errors};
+ return {operations,rules,merchants,categories:customCategories,errors,internalDuplicates};
 }
 export function applyImport(b:Budget,parsed:ReturnType<typeof parseBudgetSheets>,name:string,account:string){
  const merged=mergeOperations(b.operations,parsed.operations);
  const rules=[...b.rules,...parsed.rules.filter(r=>!b.rules.some(x=>normalize(x.keyword)===normalize(r.keyword)))];
  const merchants=[...b.merchants,...parsed.merchants.filter(r=>!b.merchants.some(x=>normalize(x.key)===normalize(r.key)))];
- return {...b,operations:merged.operations,rules,merchants,categories:[...new Set([...b.categories,...parsed.categories,...rules.map(x=>x.category),...merchants.map(x=>x.category)])],imports:[{name,date:new Date().toISOString(),account,added:merged.added.length,duplicates:merged.duplicates.length},...b.imports]};
+ return {...b,operations:merged.operations,rules,merchants,categories:[...new Set([...b.categories,...parsed.categories,...rules.map(x=>x.category),...merchants.map(x=>x.category),...parsed.operations.flatMap(x=>[x.initialCategory,x.categoryOverride]).filter(Boolean)])],imports:[{name,date:new Date().toISOString(),account,added:merged.added.length,duplicates:merged.duplicates.length+parsed.internalDuplicates},...b.imports]};
 }
