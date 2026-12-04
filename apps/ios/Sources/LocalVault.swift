@@ -37,6 +37,11 @@ final class LocalVault {
             return Data(bytes:bytes,count:count)
         }
     }
+    func clear() throws {
+        try access { db in
+            guard sqlite3_exec(db,"DELETE FROM vault WHERE id=1",nil,nil,nil)==SQLITE_OK else { throw AtlasError.storage }
+        }
+    }
     func write(_ data:Data) throws {
         try access { db in
             var stmt:OpaquePointer?

@@ -20,6 +20,7 @@ struct AtlasRoot: View {
     @State private var hasLocal = false
     @State private var isLocalUnlock = false
     @State private var selected = 0
+    @State private var resetting = false
     @Environment(\.scenePhase) private var phase
     func amount(_ value:Double) -> String { hidden ? "•••• €" : euro(value) }
     var body: some View {
@@ -94,6 +95,7 @@ struct AtlasRoot: View {
                     Section("Confidentialité") {
                         Toggle("Masquer les montants",isOn:$hidden)
                         Button("Verrouiller les données") { lock() }
+                        if hasLocal { Button("Effacer la copie iPhone",role:.destructive) { resetting=true } }
                         Text("Aucun serveur, compte Atlas ou envoi réseau. Les copies importées sont chiffrées au repos. Cette version ne modifie jamais le PC et ne conserve pas la phrase secrète.").font(.footnote).foregroundStyle(.secondary)
                     }
                     Section("Version") { Text("Atlas iOS · Prototype 0.0.1");Text("Import manuel, lecture seule. Pas de synchronisation automatique dans cet essai.").font(.footnote).foregroundStyle(.secondary) }
@@ -110,7 +112,14 @@ struct AtlasRoot: View {
                 guard bytes.count <= AtlasCrypto.maximum else { throw AtlasError.invalid }
                 pending=bytes;isLocalUnlock=false;password="";error="";selected=3
             } catch { self.error=error.localizedDescription }
-        }.onAppear { hasLocal = ((try? LocalVault().read()) ?? nil) != nil }
+        }.alert("Effacer la copie iPhone ?",isPresented:$resetting) {
+            Button("Effacer",role:.destructive) {
+                do { try LocalVault().clear();lock();hasLocal=false;error="" }
+                catch { self.error=error.localizedDescription }
+            }
+            Button("Annuler",role:.cancel) {}
+        } message: { Text("Cette action ne touche ni Atlas Windows ni les fichiers iCloud. Elle permet notamment de passer de la démonstration à tes données personnelles.") }
+        .onAppear { hasLocal = ((try? LocalVault().read()) ?? nil) != nil }
          .onChange(of:phase) { _, next in if next == .background { lock() } }
     }
     private func lock() { snapshot = .demo;demo=true;password="";pending=nil;isLocalUnlock=false }

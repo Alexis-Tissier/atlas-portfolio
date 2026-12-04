@@ -28,7 +28,6 @@ Import manuel uniquement, pas de synchro automatique ni bidirectionnelle.
 La copie locale iOS est stockée chiffrée dans SQLite, exclue de la sauvegarde iCloud du système;
 la phrase est redemandée pour ouvrir et après passage en arrière-plan.
 Ne jamais déposer sur GitHub un fichier personnel, même chiffré.
-Changement de phrase non géré dans ce prototype; ne pas mélanger les copies de démonstration et personnelles
-dans la même installation (la première copie importée fixe la phrase pour les mises à jour).
+Après le test fictif, utiliser Synchro > Effacer la copie iPhone pour importer une copie personnelle avec une autre phrase. La suppression locale ne touche pas Windows ni iCloud.
 Format: ATLAS01 + sel aléatoire 16 octets + nonce 12 octets + AES-256-GCM ciphertext/tag.
 PBKDF2-HMAC-SHA256 600 000 itérations. Authentification du magic. Aucun secret sur GitHub.
