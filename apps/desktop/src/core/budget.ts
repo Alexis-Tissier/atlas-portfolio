@@ -73,10 +73,24 @@ export function summary(ops:Operation[],b:Budget){
  const beforeInvestments=income+refunds-fixed-variable;
  return {income,fixed,variable,savings,investments:savings,refunds,transfers,transfersReceived,livretDeposits,livretWithdrawals,unclassified,other,review,beforeInvestments,balance:beforeInvestments-savings,spending:[...spending.entries()].sort((a,b)=>b[1]-a[1])};
 }
-function locate(rows:Row[],keys:string[]){
- return rows.findIndex(row=>keys.every(key=>row.some(v=>normalize(v)===normalize(key))));
+const bankHeaderAliases:Record<string,string>={
+ "DATE DE COMPTABILISATION":"DATE COMPTABILISATION",
+ "LIBELLE DE L'OPERATION":"LIBELLE OPERATION",
+ "LIBELLE DE L’OPERATION":"LIBELLE OPERATION",
+ "TYPE D'OPERATION":"TYPE OPERATION",
+ "TYPE D’OPERATION":"TYPE OPERATION",
+ "CATEGORIE":"CATEGORIE BANQUE",
+ "SOUS CATEGORIE":"SOUS-CATEGORIE BANQUE",
+ "SOUS-CATEGORIE":"SOUS-CATEGORIE BANQUE",
+ "SOUS CATEGORIE BANQUE":"SOUS-CATEGORIE BANQUE",
+};
+function bankHeader(s:string){const key=normalize(s);return Object.prototype.hasOwnProperty.call(bankHeaderAliases,key)?bankHeaderAliases[key]:key;}
+const bankHeaderKeys=["Date comptabilisation","Libellé simplifié","Débit","Crédit"];
+function locate(rows:Row[],keys:string[],headerKey=normalize){
+ const expected=keys.map(headerKey);
+ return rows.findIndex(row=>{const labels=new Set(row.map(headerKey));return expected.every(key=>labels.has(key));});
 }
-function cols(row:Row){const map=new Map(row.map((v,i)=>[normalize(v),i]));return (r:Row,key:string)=>r[map.get(normalize(key))??-1]??"";}
+function cols(row:Row,headerKey=normalize){const map=new Map(row.map((v,i)=>[headerKey(v),i]));return (r:Row,key:string)=>r[map.get(headerKey(key))??-1]??"";}
 const stable=(o:Operation)=>JSON.stringify([normalize(o.account),o.date,normalize(o.merchant),o.amountCents,normalize(o.detail)]);
 const refKey=(o:Operation)=>o.reference?JSON.stringify([normalize(o.account),normalize(o.reference),o.date,o.amountCents]):"";
 export function mergeOperations(existing:Operation[],incoming:Operation[]){
@@ -107,13 +121,16 @@ export function parseBudgetSheets(sheets:Sheets,account:string,date1904=false){
  for(const sheet of ordered){
   const rows=sheet.rows;
   const legacy=locate(rows,["Date","Commerçant","Dépense €","Entrée €"]);
-  const bank=locate(rows,["Date comptabilisation","Libellé simplifié","Débit","Crédit"]);
+  const bank=locate(rows,bankHeaderKeys,bankHeader);
   if(legacy>=0||bank>=0){
-   found=true;const h=legacy>=0?legacy:bank,g=cols(rows[h]), parsed:Operation[]=[];
+   found=true;const h=legacy>=0?legacy:bank, parsed:Operation[]=[];
+   let g=cols(rows[h],legacy>=0?normalize:bankHeader);
    for(let i=h+1;i<rows.length;i++){
-    const r=rows[i],rawDate=g(r,legacy>=0?"Date":"Date comptabilisation"), merchant=g(r,legacy>=0?"Commerçant":"Libellé simplifié").trim(), detail=g(r,legacy>=0?"Détail":"Libellé opération").trim();
+    const r=rows[i];
+    if(legacy<0&&locate([r],bankHeaderKeys,bankHeader)===0){g=cols(r,bankHeader);continue;}
+    const rawDate=g(r,legacy>=0?"Date":"Date comptabilisation"), merchant=g(r,legacy>=0?"Commerçant":"Libellé simplifié").trim(), detail=g(r,legacy>=0?"Détail":"Libellé opération").trim();
     if(!rawDate&&!merchant)continue;
-    if(normalize(rawDate)==="DATE COMPTABILISATION"||normalize(rawDate)==="DATE")continue;
+    if(bankHeader(rawDate)==="DATE COMPTABILISATION"||normalize(rawDate)==="DATE")continue;
     try{
      const date=parseDate(rawDate,date1904);if(!date||!merchant)throw Error("Date ou libellé absent");
      const debit=Math.abs(cents(g(r,legacy>=0?"Dépense €":"Débit"))),credit=Math.abs(cents(g(r,legacy>=0?"Entrée €":"Crédit")));
@@ -146,7 +163,7 @@ export function parseBudgetSheets(sheets:Sheets,account:string,date1904=false){
    if(key&&category&&natures.includes(nature))merchants.push({key,category,nature,confidence});
   }}
  }
- if(!found)throw Error("Entête bancaire ou feuille Opérations introuvable.");
+ if(!found)throw Error("Entête bancaire ou feuille Opérations introuvable. Pour un relevé, vérifie les colonnes Date de comptabilisation, Libellé simplifié, Débit et Crédit.");
  operations.push(...all);
  return {operations,rules,merchants,categories:customCategories,errors,internalDuplicates};
 }

@@ -39,7 +39,7 @@ async function unzip(buffer:ArrayBuffer){
 }
 export function csvRows(text:string):string[][]{
  const sample=text.split(/\r?\n/).slice(0,20);
- const delimiter=sample.some(x=>x.includes(";")&&x.includes("Débit"))?";":sample.some(x=>x.includes("\t")&&x.includes("Débit"))?"\t":(sample.join("").split(";").length>sample.join("").split(",").length?";":",");
+ const delimiter=sample.some(x=>x.includes(";")&&/d[eé]bit/i.test(x))?";":sample.some(x=>x.includes("\t")&&/d[eé]bit/i.test(x))?"\t":(sample.join("").split(";").length>sample.join("").split(",").length?";":",");
  const rows:string[][]=[];let row:string[]=[],field="",quoted=false;
  for(let i=0;i<text.length;i++){const c=text[i];if(c==='"'){if(quoted&&text[i+1]==='"'){field+='"';i++;}else if(quoted||field==="")quoted=!quoted;else field+=c;}
   else if(!quoted&&c===delimiter){row.push(field);field="";}

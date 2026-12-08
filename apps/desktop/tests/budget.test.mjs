@@ -55,3 +55,18 @@ test("Livret A inflows and outflows never count as investment; keep broker-card 
  assert.equal(s.investments,10500);assert.equal(s.livretDeposits,20000);assert.equal(s.livretWithdrawals,10000);assert.equal(s.beforeInvestments,90000);assert.equal(s.balance,79500);
  assert.equal(s.transfersReceived,10000);
 });
+
+test("recognizes unmodified bank headers and keeps original categories and operation details",()=>{
+ const exported=["Date de comptabilisation","Libellé simplifié","Libellé opération","Reference","Informations complémentaires","Type opération","Catégorie","Sous catégorie","Debit","Credit","Date opération","Date de valeur","Pointage opération"];
+ const debit=["04/12/2026","TEST ALIMENTATION","CARTE TEST","ref1","","Carte","Alimentation","Supermarché","-12,50","","03/12/2026","",""];
+ const credit=["05/12/2026","TEST REVENU","VIR TEST","ref2","","Virement","Revenus","Salaire","","45,60","04/12/2026","",""];
+ const order=[1,0,9,8,2,3,7,6,5];
+ const data=parseBudgetSheets([{name:"Relevé",rows:[["Mon relevé"],exported,debit,order.map(i=>exported[i]),order.map(i=>credit[i])]}],"Compte test");
+ assert.deepEqual(data.errors,[]);
+ assert.deepEqual(data.operations.map(({date,amountCents,bankCategory,bankSubcategory,bankType,detail,reference})=>({date,amountCents,bankCategory,bankSubcategory,bankType,detail,reference})),[
+  {date:"2026-12-04",amountCents:-1250,bankCategory:"Alimentation",bankSubcategory:"Supermarché",bankType:"Carte",detail:"CARTE TEST",reference:"ref1"},
+  {date:"2026-12-05",amountCents:4560,bankCategory:"Revenus",bankSubcategory:"Salaire",bankType:"Virement",detail:"VIR TEST",reference:"ref2"},
+ ]);
+ const b=applyImport(emptyBudget(),data,"releve.xlsx","Compte test");
+ assert.equal(applyImport(b,data,"releve.xlsx","Compte test").operations.length,2);
+});
