@@ -1621,15 +1621,6 @@ function DashboardPage({
             </div>
           </article>
 
-          <PersonalAssetsCard
-            vehicles={vehicles}
-            error={vehicleError}
-            onReload={reloadVehicles}
-            onChange={setVehicles}
-            money={(value) => displayEuro(value, isPrivacyMode)}
-            isPrivacyMode={isPrivacyMode}
-          />
-
           <article className="card chart-card">
             <div className="card-header">
               <h2>Évolution du patrimoine financier <span>ⓘ</span></h2>
@@ -1781,6 +1772,15 @@ function DashboardPage({
               ) : null}
             </div>
           </article>
+
+          <PersonalAssetsCard
+            vehicles={vehicles}
+            error={vehicleError}
+            onReload={reloadVehicles}
+            onChange={setVehicles}
+            money={(value) => displayEuro(value, isPrivacyMode)}
+            isPrivacyMode={isPrivacyMode}
+          />
 
           {isAccountManagerOpen ? (
             <AccountManagerModal

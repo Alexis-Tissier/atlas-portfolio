@@ -7715,3 +7715,5 @@ td:first-child { color: #374151; font-weight: 600; }
 .personal-vehicles li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.65rem; padding: 0.5rem 0; }
 .personal-vehicles li p { margin: 0.25rem 0; }
 .personal-vehicle-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0.45rem; }
+
+.personal-assets-card .account-manager-form-grid { grid-template-columns: minmax(0, 1fr); }

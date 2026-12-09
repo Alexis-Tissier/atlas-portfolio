@@ -42,7 +42,7 @@ jobs:
           tagName: v__VERSION__-alpha
           releaseName: Atlas Portfolio v__VERSION__ alpha
           releaseBody: |
-            Patrimoine : ajoutez et réévaluez vos véhicules dans Biens personnels.
+            Patrimoine : la section Biens personnels se trouve sous Mes comptes, à droite.
             La valeur estimée entre dans le patrimoine total, sans modifier la performance, l’épargne ou le budget.
             Sauvegardez vos données locales avant installation. Installateur Windows x64 non signé.
           releaseDraft: false
