@@ -63,34 +63,62 @@ export default function PersonalAssetsCard({ vehicles, error, onReload, onChange
     }
   }
 
+  async function toggleInclusion(vehicle: Vehicle) {
+    if (busy) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      onChange(await invoke<Vehicle[]>("set_personal_vehicle_inclusion", {
+        id: vehicle.id, included: !vehicle.include_in_net_worth,
+      }));
+    } catch (reason) {
+      setFeedback(String(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <article className="card personal-assets-card">
-      <div className="card-header">
-        <h2>Biens personnels</h2>
-        {vehicles !== null ? <strong>{money(vehicleTotal(vehicles))}</strong> : null}
+    <article className="card sqlite-status-card account-summary-card personal-assets-card">
+      <div className="status-header">
+        <div>
+          <h2>Biens personnels</h2>
+          <p className="muted">Véhicules et valeur estimée.</p>
+        </div>
+        {vehicles !== null ? <div className="personal-assets-total">
+          <strong>{money(vehicleTotal(vehicles))}</strong>
+          <span className="muted">Inclus dans le total</span>
+        </div> : null}
       </div>
-      <h3>Véhicules</h3>
-      <p className="muted">La valeur estimée entre dans le patrimoine total, sans modifier l’épargne, le rendement ni le budget.</p>
       {error ? <p role="alert" className="error-text">{error} <button type="button" className="select-button" onClick={() => void onReload()}>Réessayer</button></p> : null}
       {vehicles === null && !error ? <p className="muted">Chargement…</p> : null}
       {vehicles?.length === 0 ? <p className="muted">Aucun véhicule enregistré.</p> : null}
-      {vehicles?.length ? <ul className="personal-vehicles">
+      {vehicles?.length ? <ul className="accounts-list personal-vehicles" aria-label="Véhicules">
         {vehicles.map((vehicle) => (
-          <li key={vehicle.id}>
-            <div>
-              <strong>{vehicle.name}</strong>
-              <p>{money(vehicle.estimated_cents / 100)} estimés
-                {vehicle.purchase_cents !== null ? <> · {money(vehicle.purchase_cents / 100)} à l’achat</> : null}
-              </p>
-              <small className="muted">Valeur saisie le {vehicle.valued_on.split("-").reverse().join("/")}</small>
+          <li className="account-line account-summary-line personal-vehicle" key={vehicle.id}>
+            <div className="personal-vehicle-summary">
+              <div>
+                <strong>{vehicle.name}</strong>
+                <span>Véhicule{vehicle.purchase_cents !== null ? <> · {money(vehicle.purchase_cents / 100)} à l’achat</> : null}</span>
+                <span>Estimation du {vehicle.valued_on.split("-").reverse().join("/")}</span>
+              </div>
+              <p>{money(vehicle.estimated_cents / 100)}</p>
             </div>
-            {removeId === vehicle.id ? <div className="personal-vehicle-actions">
-              <button type="button" className="select-button" disabled={busy || isPrivacyMode} onClick={() => void remove(vehicle.id)}>Confirmer le retrait</button>
-              <button type="button" className="select-button" disabled={busy} onClick={() => setRemoveId(null)}>Annuler</button>
-            </div> : <div className="personal-vehicle-actions">
-              <button type="button" className="select-button" disabled={busy || isPrivacyMode} onClick={() => edit(vehicle)}>Modifier</button>
-              <button type="button" className="select-button" disabled={busy || isPrivacyMode} onClick={() => { setForm(null); setFeedback(null); setRemoveId(vehicle.id); }}>Retirer</button>
-            </div>}
+            <div className="personal-vehicle-controls">
+              <button type="button" role="switch" aria-checked={vehicle.include_in_net_worth}
+                aria-label={`Inclure ${vehicle.name} dans le patrimoine`}
+                className="select-button personal-vehicle-toggle" disabled={busy || isPrivacyMode}
+                onClick={() => void toggleInclusion(vehicle)}>
+                {vehicle.include_in_net_worth ? "Inclus dans le patrimoine" : "Hors patrimoine"}
+              </button>
+              {removeId === vehicle.id ? <div className="personal-vehicle-actions">
+                <button type="button" className="select-button" disabled={busy || isPrivacyMode} onClick={() => void remove(vehicle.id)}>Confirmer le retrait</button>
+                <button type="button" className="select-button" disabled={busy} onClick={() => setRemoveId(null)}>Annuler</button>
+              </div> : <div className="personal-vehicle-actions">
+                <button type="button" className="select-button" disabled={busy || isPrivacyMode} onClick={() => edit(vehicle)}>Modifier</button>
+                <button type="button" className="select-button" disabled={busy || isPrivacyMode} onClick={() => { setForm(null); setFeedback(null); setRemoveId(vehicle.id); }}>Retirer</button>
+              </div>}
+            </div>
           </li>
         ))}
       </ul> : null}
@@ -107,7 +135,7 @@ export default function PersonalAssetsCard({ vehicles, error, onReload, onChange
             <button type="button" className="select-button" disabled={busy} onClick={() => { setForm(null); setFeedback(null); }}>Annuler</button>
           </div>
         </form>
-      ) : !form && vehicles !== null ? <button type="button" className="select-button" disabled={busy || isPrivacyMode} onClick={() => edit()}>Ajouter un véhicule</button> : null}
+      ) : !form && vehicles !== null ? <div className="personal-vehicle-footer"><button type="button" className="secondary-action" disabled={busy || isPrivacyMode} onClick={() => edit()}>Ajouter un véhicule</button></div> : null}
       {feedback ? <p role="alert" className="error-text">{feedback}</p> : null}
     </article>
   );

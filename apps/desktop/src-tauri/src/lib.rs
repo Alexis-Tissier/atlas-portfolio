@@ -1184,6 +1184,7 @@ struct PersonalVehicle {
     purchase_cents: Option<i64>,
     estimated_cents: i64,
     valued_on: String,
+    include_in_net_worth: bool,
 }
 
 fn ensure_personal_vehicles(c: &Connection) -> Result<(), String> {
@@ -1194,18 +1195,22 @@ fn ensure_personal_vehicles(c: &Connection) -> Result<(), String> {
             purchase_cents INTEGER CHECK(purchase_cents BETWEEN 0 AND 100000000000),
             estimated_cents INTEGER NOT NULL CHECK(estimated_cents BETWEEN 0 AND 100000000000),
             valued_on TEXT NOT NULL DEFAULT (date('now','localtime'))
+        );
+        CREATE TABLE IF NOT EXISTS personal_vehicle_exclusions (
+            vehicle_id INTEGER PRIMARY KEY REFERENCES personal_vehicles(id) ON DELETE CASCADE
         );",
     ).map_err(|e| e.to_string())
 }
 
 fn read_personal_vehicles(c: &Connection) -> Result<Vec<PersonalVehicle>, String> {
     let mut statement = c.prepare(
-        "SELECT id, name, purchase_cents, estimated_cents, valued_on
-         FROM personal_vehicles ORDER BY name COLLATE NOCASE, id",
+        "SELECT v.id, v.name, v.purchase_cents, v.estimated_cents, v.valued_on, e.vehicle_id IS NULL
+         FROM personal_vehicles v LEFT JOIN personal_vehicle_exclusions e ON e.vehicle_id=v.id
+         ORDER BY v.name COLLATE NOCASE, v.id",
     ).map_err(|e| e.to_string())?;
     let rows = statement.query_map([], |r| Ok(PersonalVehicle {
         id: r.get(0)?, name: r.get(1)?, purchase_cents: r.get(2)?,
-        estimated_cents: r.get(3)?, valued_on: r.get(4)?,
+        estimated_cents: r.get(3)?, valued_on: r.get(4)?, include_in_net_worth: r.get(5)?,
     })).map_err(|e| e.to_string())?;
     rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
 }
@@ -1246,6 +1251,29 @@ fn save_personal_vehicle(id: Option<i64>, input: PersonalVehicleInput) -> Result
     ensure_personal_vehicles(&c)?;
     let tx = c.transaction().map_err(|e| e.to_string())?;
     write_personal_vehicle(&tx, id, input)?;
+    let vehicles = read_personal_vehicles(&tx)?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(vehicles)
+}
+
+fn write_personal_vehicle_inclusion(c: &Connection, id: i64, included: bool) -> Result<(), String> {
+    let exists: bool = c.query_row("SELECT EXISTS(SELECT 1 FROM personal_vehicles WHERE id=?1)", [id], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    if !exists { return Err("Véhicule introuvable.".into()); }
+    if included {
+        c.execute("DELETE FROM personal_vehicle_exclusions WHERE vehicle_id=?1", [id])
+    } else {
+        c.execute("INSERT OR IGNORE INTO personal_vehicle_exclusions(vehicle_id) VALUES (?1)", [id])
+    }.map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn set_personal_vehicle_inclusion(id: i64, included: bool) -> Result<Vec<PersonalVehicle>, String> {
+    let mut c = open_database()?;
+    ensure_personal_vehicles(&c)?;
+    let tx = c.transaction().map_err(|e| e.to_string())?;
+    write_personal_vehicle_inclusion(&tx, id, included)?;
     let vehicles = read_personal_vehicles(&tx)?;
     tx.commit().map_err(|e| e.to_string())?;
     Ok(vehicles)
@@ -5515,6 +5543,7 @@ pub fn run() {
             get_personal_vehicles,
             save_personal_vehicle,
             delete_personal_vehicle,
+            set_personal_vehicle_inclusion,
             get_budget_state,
             save_budget_state,
             get_budget_link,
@@ -5562,9 +5591,20 @@ mod signature_history_tests {
         assert_eq!(entries[0].purchase_cents, Some(525_000));
         assert_eq!(entries[0].estimated_cents, 351_259);
         assert_eq!(entries[0].valued_on.len(), 10);
+        assert!(entries[0].include_in_net_worth);
+        write_personal_vehicle_inclusion(&c, id, false).unwrap();
+        let excluded = read_personal_vehicles(&c).unwrap();
+        assert!(!excluded[0].include_in_net_worth);
+        assert_eq!(excluded[0].estimated_cents, 351_259);
+        assert_eq!(excluded[0].valued_on, entries[0].valued_on);
         assert!(write_personal_vehicle(&c, Some(id), input(-2)).is_err());
         write_personal_vehicle(&c, Some(id), input(275_000)).unwrap();
-        assert_eq!(read_personal_vehicles(&c).unwrap()[0].estimated_cents, 275_000);
+        let updated = read_personal_vehicles(&c).unwrap();
+        assert_eq!(updated[0].estimated_cents, 275_000);
+        assert!(!updated[0].include_in_net_worth);
+        write_personal_vehicle_inclusion(&c, id, true).unwrap();
+        assert!(read_personal_vehicles(&c).unwrap()[0].include_in_net_worth);
+        assert!(write_personal_vehicle_inclusion(&c, id + 1, false).is_err());
         assert_eq!(cash(), account_before);
         assert_eq!(db_changes("SELECT COUNT(*) FROM transactions"), tx_before);
         remove_personal_vehicle(&c, id).unwrap();

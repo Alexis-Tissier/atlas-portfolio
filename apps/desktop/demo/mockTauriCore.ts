@@ -150,10 +150,13 @@ export async function invoke<T>(command: string, args?: InvokeArgs): Promise<T> 
     case "save_personal_vehicle": {
       const input = args?.input as VehicleInput;
       const id = (args?.id as number | null) ?? nextVehicleId++;
-      const vehicle = { ...input, id, valued_on: new Date().toLocaleDateString("sv-SE") };
+      const vehicle = { ...input, id, include_in_net_worth: demoVehicles.find((row) => row.id === id)?.include_in_net_worth ?? true, valued_on: new Date().toLocaleDateString("sv-SE") };
       demoVehicles = [...demoVehicles.filter((row) => row.id !== id), vehicle];
       return demoVehicles as T;
     }
+    case "set_personal_vehicle_inclusion":
+      demoVehicles = demoVehicles.map((row) => row.id === args?.id ? { ...row, include_in_net_worth: Boolean(args?.included) } : row);
+      return demoVehicles as T;
     case "delete_personal_vehicle":
       demoVehicles = demoVehicles.filter((row) => row.id !== args?.id);
       return demoVehicles as T;

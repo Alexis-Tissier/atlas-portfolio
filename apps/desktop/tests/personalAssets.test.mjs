@@ -11,10 +11,11 @@ test("vehicle values accept French money and preserve exact cents", () => {
   }
 });
 
-test("vehicle total uses today's estimates, not purchase prices", () => {
+test("vehicle total uses only included estimates, not purchase prices", () => {
   assert.equal(vehicleTotal([]), 0);
   assert.equal(vehicleTotal([
-    { id: 1, name: "Véhicule fictif", estimated_cents: 345009, purchase_cents: 510000 },
-    { id: 2, name: "Deuxième véhicule", estimated_cents: 50001, purchase_cents: null },
+    { id: 1, name: "Véhicule fictif", estimated_cents: 345009, purchase_cents: 510000, include_in_net_worth: true },
+    { id: 2, name: "Deuxième véhicule", estimated_cents: 50001, purchase_cents: null, include_in_net_worth: true },
+    { id: 3, name: "Véhicule exclu", estimated_cents: 101001, purchase_cents: 450000, include_in_net_worth: false },
   ]), 3950.10);
 });

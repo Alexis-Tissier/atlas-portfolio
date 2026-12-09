@@ -7709,11 +7709,18 @@ td:first-child { color: #374151; font-weight: 600; }
 .atlas-capital-toggle { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
 .atlas-capital-toggle input { accent-color: var(--atlas-chart-blue); margin: 0; }
 
-.personal-assets-card h3 { margin: 0.6rem 0 0.25rem; }
-.personal-assets-card > .muted { margin: 0 0 0.7rem; }
-.personal-vehicles { display: grid; gap: 0.6rem; list-style: none; padding: 0; }
-.personal-vehicles li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.65rem; padding: 0.5rem 0; }
-.personal-vehicles li p { margin: 0.25rem 0; }
-.personal-vehicle-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0.45rem; }
-
+.personal-assets-card .status-header > div { min-width: 0; }
+.personal-assets-card .personal-assets-total { white-space: nowrap; text-align: right; }
+.personal-assets-card .personal-assets-total span { display: block; margin-top: 4px; font-size: 11px; }
+.personal-assets-card .personal-vehicles { list-style: none; padding: 0; margin-bottom: 0; }
+.personal-assets-card .personal-vehicle { display: block; }
+.personal-vehicle .personal-vehicle-summary { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.personal-vehicle-summary > div { min-width: 0; overflow-wrap: anywhere; }
+.personal-vehicle-summary > p { white-space: nowrap; }
+.personal-assets-card .personal-vehicle-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+.personal-assets-card .personal-vehicle-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.personal-assets-card .personal-vehicle-actions button, .personal-assets-card .personal-vehicle-toggle { font-size: 12px; }
+.personal-assets-card .personal-vehicle-toggle[aria-checked="true"] { border-color: #16a34a; }
+.personal-assets-card .personal-vehicle-footer { margin-top: 12px; }
 .personal-assets-card .account-manager-form-grid { grid-template-columns: minmax(0, 1fr); }
+.personal-assets-card .account-manager-form label { display: grid; gap: 6px; }

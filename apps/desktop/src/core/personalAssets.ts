@@ -4,7 +4,7 @@ export type VehicleInput = {
   estimated_cents: number;
 };
 
-export type Vehicle = VehicleInput & { id: number; valued_on: string };
+export type Vehicle = VehicleInput & { id: number; valued_on: string; include_in_net_worth: boolean };
 
 export function parseEuroCents(raw: string): number | null {
   const clean = raw.trim().replace(/[\s\u00a0\u202f]/g, "").replace(",", ".");
@@ -15,5 +15,5 @@ export function parseEuroCents(raw: string): number | null {
 }
 
 export function vehicleTotal(vehicles: readonly Vehicle[]): number {
-  return vehicles.reduce((sum, vehicle) => sum + vehicle.estimated_cents, 0) / 100;
+  return vehicles.reduce((sum, vehicle) => sum + (vehicle.include_in_net_worth ? vehicle.estimated_cents : 0), 0) / 100;
 }
