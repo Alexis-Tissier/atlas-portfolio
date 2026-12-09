@@ -1169,6 +1169,106 @@ fn current_usd_eur_rate() -> Result<f64,String> {
     historical_fx_rate(&rates,&today).map(|fx|fx.rate).ok_or_else(||"Taux USD/EUR récent indisponible".into())
 }
 
+// Personal assets stay separate from the financial ledger and the budget.
+#[derive(Debug, Serialize, Deserialize)]
+struct PersonalVehicleInput {
+    name: String,
+    purchase_cents: Option<i64>,
+    estimated_cents: i64,
+}
+
+#[derive(Debug, Serialize)]
+struct PersonalVehicle {
+    id: i64,
+    name: String,
+    purchase_cents: Option<i64>,
+    estimated_cents: i64,
+    valued_on: String,
+}
+
+fn ensure_personal_vehicles(c: &Connection) -> Result<(), String> {
+    c.execute_batch(
+        "CREATE TABLE IF NOT EXISTS personal_vehicles (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL CHECK(length(trim(name)) BETWEEN 1 AND 100),
+            purchase_cents INTEGER CHECK(purchase_cents BETWEEN 0 AND 100000000000),
+            estimated_cents INTEGER NOT NULL CHECK(estimated_cents BETWEEN 0 AND 100000000000),
+            valued_on TEXT NOT NULL DEFAULT (date('now','localtime'))
+        );",
+    ).map_err(|e| e.to_string())
+}
+
+fn read_personal_vehicles(c: &Connection) -> Result<Vec<PersonalVehicle>, String> {
+    let mut statement = c.prepare(
+        "SELECT id, name, purchase_cents, estimated_cents, valued_on
+         FROM personal_vehicles ORDER BY name COLLATE NOCASE, id",
+    ).map_err(|e| e.to_string())?;
+    let rows = statement.query_map([], |r| Ok(PersonalVehicle {
+        id: r.get(0)?, name: r.get(1)?, purchase_cents: r.get(2)?,
+        estimated_cents: r.get(3)?, valued_on: r.get(4)?,
+    })).map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+fn write_personal_vehicle(c: &Connection, id: Option<i64>, input: PersonalVehicleInput) -> Result<(), String> {
+    let name = input.name.trim();
+    let valid_amount = |cents| (0..=100_000_000_000).contains(&cents);
+    if name.is_empty() || name.chars().count() > 100 ||
+       !valid_amount(input.estimated_cents) ||
+       input.purchase_cents.is_some_and(|cents| !valid_amount(cents)) {
+        return Err("Nom ou montant du véhicule invalide.".into());
+    }
+    let affected = match id {
+        Some(id) => c.execute(
+            "UPDATE personal_vehicles SET name=?1, purchase_cents=?2, estimated_cents=?3,
+             valued_on=date('now','localtime') WHERE id=?4",
+            params![name, input.purchase_cents, input.estimated_cents, id],
+        ),
+        None => c.execute(
+            "INSERT INTO personal_vehicles(name, purchase_cents, estimated_cents) VALUES (?1, ?2, ?3)",
+            params![name, input.purchase_cents, input.estimated_cents],
+        ),
+    }.map_err(|e| e.to_string())?;
+    if affected != 1 { return Err("Véhicule introuvable.".into()); }
+    Ok(())
+}
+
+#[tauri::command]
+fn get_personal_vehicles() -> Result<Vec<PersonalVehicle>, String> {
+    let c = open_database()?;
+    ensure_personal_vehicles(&c)?;
+    read_personal_vehicles(&c)
+}
+
+#[tauri::command]
+fn save_personal_vehicle(id: Option<i64>, input: PersonalVehicleInput) -> Result<Vec<PersonalVehicle>, String> {
+    let mut c = open_database()?;
+    ensure_personal_vehicles(&c)?;
+    let tx = c.transaction().map_err(|e| e.to_string())?;
+    write_personal_vehicle(&tx, id, input)?;
+    let vehicles = read_personal_vehicles(&tx)?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(vehicles)
+}
+
+fn remove_personal_vehicle(c: &Connection, id: i64) -> Result<(), String> {
+    let affected = c.execute("DELETE FROM personal_vehicles WHERE id=?1", [id])
+        .map_err(|e| e.to_string())?;
+    if affected != 1 { return Err("Véhicule introuvable.".into()); }
+    Ok(())
+}
+
+#[tauri::command]
+fn delete_personal_vehicle(id: i64) -> Result<Vec<PersonalVehicle>, String> {
+    let mut c = open_database()?;
+    ensure_personal_vehicles(&c)?;
+    let tx = c.transaction().map_err(|e| e.to_string())?;
+    remove_personal_vehicle(&tx, id)?;
+    let vehicles = read_personal_vehicles(&tx)?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(vehicles)
+}
+
 // Budget is an independent local ledger. No investment transaction is generated.
 fn ensure_budget_table(c:&Connection)->Result<(),String>{
     c.execute_batch("CREATE TABLE IF NOT EXISTS budget_state (
@@ -5412,6 +5512,9 @@ pub fn run() {
             update_open_position_prices,
             backfill_portfolio_history,
             get_usd_eur_rate,
+            get_personal_vehicles,
+            save_personal_vehicle,
+            delete_personal_vehicle,
             get_budget_state,
             save_budget_state,
             get_budget_link,
@@ -5438,6 +5541,37 @@ pub fn run() {
 #[cfg(test)]
 mod signature_history_tests {
     use super::*;
+    #[test]
+    fn personal_vehicles_create_revalue_remove_without_ledger_entries() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(INITIAL_SCHEMA).unwrap();
+        c.execute("INSERT INTO accounts(id,name,type,cash_balance) VALUES('a','Livret','livret_a',1500)", []).unwrap();
+        let db_changes = |sql: &str| c.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        let cash = || c.query_row("SELECT cash_balance FROM accounts WHERE id='a'", [], |r| r.get::<_, f64>(0)).unwrap();
+        let account_before = cash();
+        let tx_before = db_changes("SELECT COUNT(*) FROM transactions");
+        ensure_personal_vehicles(&c).unwrap();
+        assert!(read_personal_vehicles(&c).unwrap().is_empty());
+        let input = |estimated_cents| PersonalVehicleInput {
+            name: "  Voiture de test  ".into(), purchase_cents: Some(525_000), estimated_cents,
+        };
+        write_personal_vehicle(&c, None, input(351_259)).unwrap();
+        let entries = read_personal_vehicles(&c).unwrap();
+        let id = entries[0].id;
+        assert_eq!(entries[0].name, "Voiture de test");
+        assert_eq!(entries[0].purchase_cents, Some(525_000));
+        assert_eq!(entries[0].estimated_cents, 351_259);
+        assert_eq!(entries[0].valued_on.len(), 10);
+        assert!(write_personal_vehicle(&c, Some(id), input(-2)).is_err());
+        write_personal_vehicle(&c, Some(id), input(275_000)).unwrap();
+        assert_eq!(read_personal_vehicles(&c).unwrap()[0].estimated_cents, 275_000);
+        assert_eq!(cash(), account_before);
+        assert_eq!(db_changes("SELECT COUNT(*) FROM transactions"), tx_before);
+        remove_personal_vehicle(&c, id).unwrap();
+        assert!(read_personal_vehicles(&c).unwrap().is_empty());
+        assert!(write_personal_vehicle(&c, Some(id), input(1000)).is_err());
+    }
+
     #[test]
     fn budget_link_only_new_rows_and_idempotent_transfer() {
         let mut c=Connection::open_in_memory().unwrap();

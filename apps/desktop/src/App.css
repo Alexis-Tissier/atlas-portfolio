@@ -7708,3 +7708,10 @@ td:first-child { color: #374151; font-weight: 600; }
 .atlas-trade-controls + .performance-engine-table-scroll { margin-top: 4px; }
 .atlas-capital-toggle { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
 .atlas-capital-toggle input { accent-color: var(--atlas-chart-blue); margin: 0; }
+
+.personal-assets-card h3 { margin: 0.6rem 0 0.25rem; }
+.personal-assets-card > .muted { margin: 0 0 0.7rem; }
+.personal-vehicles { display: grid; gap: 0.6rem; list-style: none; padding: 0; }
+.personal-vehicles li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.65rem; padding: 0.5rem 0; }
+.personal-vehicles li p { margin: 0.25rem 0; }
+.personal-vehicle-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0.45rem; }

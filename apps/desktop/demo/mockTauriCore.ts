@@ -1,3 +1,5 @@
+import type { Vehicle, VehicleInput } from "../src/core/personalAssets";
+
 type InvokeArgs = Record<string, any> | undefined;
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
@@ -136,10 +138,26 @@ function marketHistory(symbol: string, period: string) {
 }
 
 let demoBudget:unknown=null;
+let demoVehicles: Vehicle[] = [];
+let nextVehicleId = 1;
+
 export async function invoke<T>(command: string, args?: InvokeArgs): Promise<T> {
   await new Promise((resolve) => setTimeout(resolve, command.startsWith("get_") ? 35 : 80));
 
   switch (command) {
+    case "get_personal_vehicles":
+      return demoVehicles as T;
+    case "save_personal_vehicle": {
+      const input = args?.input as VehicleInput;
+      const id = (args?.id as number | null) ?? nextVehicleId++;
+      const vehicle = { ...input, id, valued_on: new Date().toLocaleDateString("sv-SE") };
+      demoVehicles = [...demoVehicles.filter((row) => row.id !== id), vehicle];
+      return demoVehicles as T;
+    }
+    case "delete_personal_vehicle":
+      demoVehicles = demoVehicles.filter((row) => row.id !== args?.id);
+      return demoVehicles as T;
+
     case "get_budget_link": return {link:null,preview:null,demo:true} as T;
     case "get_budget_state": return demoBudget as T;
     case "save_budget_state": demoBudget=args?.state; return undefined as T;

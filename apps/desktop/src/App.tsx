@@ -4,6 +4,8 @@ import "./App.css";
 import "./Signature.css";
 import {favoritesKey,collapsedKey,sanitizeFavorites,moveFavorite,toggleFavorite} from "./core/navigationPreferences";
 import BudgetPage from "./BudgetPage";
+import PersonalAssetsCard from "./PersonalAssetsCard";
+import { vehicleTotal, type Vehicle } from "./core/personalAssets";
 import { buildTimeWeightedReturn, buildGainOnContributions } from "./core/timeWeightedReturn";
 import { buildTrades, chronologicalTransactions, summarizeTrades, tradeKey, tradeResult, tradeReturn, type Trade } from "./core/tradeAnalytics";
 import SectorAllocationCard from "./SectorAllocationCard";
@@ -1570,6 +1572,18 @@ function DashboardPage({
   const [chartPeriod, setChartPeriod] = useState<ChartPeriod>("all");
   const [isAccountManagerOpen, setIsAccountManagerOpen] = useState(false);
 
+  const [vehicles, setVehicles] = useState<Vehicle[] | null>(null);
+  const [vehicleError, setVehicleError] = useState<string | null>(null);
+  const reloadVehicles = useCallback(async () => {
+    setVehicleError(null);
+    try {
+      setVehicles(await invoke<Vehicle[]>("get_personal_vehicles"));
+    } catch (error) {
+      setVehicleError("Impossible de charger les véhicules : " + String(error));
+    }
+  }, []);
+  useEffect(() => { void reloadVehicles(); }, [reloadVehicles]);
+
   return (
     <section className="page">
       <div className="title-block">
@@ -1582,7 +1596,8 @@ function DashboardPage({
           <article className="card total-card">
             <div>
               <p className="label">Patrimoine total</p>
-              <p className="big-number">{displayEuro(summary.total, isPrivacyMode)}</p>
+              <p className="big-number">{vehicles === null || databaseError ? "—" : displayEuro(summary.total + vehicleTotal(vehicles), isPrivacyMode)}</p>
+              <p className="muted">Patrimoine financier : {displayEuro(summary.total, isPrivacyMode)}</p>
               <p className="positive">
                 {displayEuro(summary.performance_amount, isPrivacyMode)} ({formatSignedPercent(summary.performance_percent)}) <span>depuis le début</span>
               </p>
@@ -1606,9 +1621,18 @@ function DashboardPage({
             </div>
           </article>
 
+          <PersonalAssetsCard
+            vehicles={vehicles}
+            error={vehicleError}
+            onReload={reloadVehicles}
+            onChange={setVehicles}
+            money={(value) => displayEuro(value, isPrivacyMode)}
+            isPrivacyMode={isPrivacyMode}
+          />
+
           <article className="card chart-card">
             <div className="card-header">
-              <h2>Évolution du patrimoine <span>ⓘ</span></h2>
+              <h2>Évolution du patrimoine financier <span>ⓘ</span></h2>
               <div className="tabs chart-period-tabs" role="tablist" aria-label="Période du graphique">
                 {chartPeriodOptions.map((option) => (
                   <button
@@ -3421,7 +3445,7 @@ function AllocationPage({
       </div>
 
       <div className="transaction-summary-grid allocation-summary-grid">
-        <MetricCard label="Patrimoine total" value={displayEuro(totalValue, isPrivacyMode)} note="base de calcul" />
+        <MetricCard label="Patrimoine financier" value={displayEuro(totalValue, isPrivacyMode)} note="base de calcul" />
         <MetricCard label="Classe principale" value={largestClass ? formatUnsignedPercent(largestClass.percent) : "—"} note={largestClass?.label ?? "aucune"} />
         <MetricCard label="Compte principal" value={largestAccount ? formatUnsignedPercent(largestAccount.percent) : "—"} note={largestAccount?.label ?? "aucun"} />
         <MetricCard label="Cash" value={cashRow ? formatUnsignedPercent(cashRow.percent) : "—"} note={displayEuro(cashRow?.value ?? 0, isPrivacyMode)} />

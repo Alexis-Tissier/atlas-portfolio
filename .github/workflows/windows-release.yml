@@ -42,10 +42,8 @@ jobs:
           tagName: v__VERSION__-alpha
           releaseName: Atlas Portfolio v__VERSION__ alpha
           releaseBody: |
-            Budget : distinction entre excédent avant et après investissements, placements PEA/crypto et transferts Livret A.
-            Versements et retraits Livret A affichés séparément, exclus du bilan de consommation et des investissements.
-            Conservation des corrections ponctuelles et des dépenses classées manuellement.
-            Comptes liés : les soldes Atlas actuels servent de référence ; seuls les mouvements ultérieurs sont appliqués après validation groupée, sans rejeu de l’historique.
+            Patrimoine : ajoutez et réévaluez vos véhicules dans Biens personnels.
+            La valeur estimée entre dans le patrimoine total, sans modifier la performance, l’épargne ou le budget.
             Sauvegardez vos données locales avant installation. Installateur Windows x64 non signé.
           releaseDraft: false
           prerelease: true
