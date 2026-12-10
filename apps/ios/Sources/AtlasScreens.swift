@@ -151,7 +151,6 @@ private struct HistoryChart: View {
 
 struct AtlasHome: View {
     let snapshot: AtlasSnapshot, demo: Bool, hidden: Bool
-    let togglePrivacy: () -> Void
     let onSync: () -> Void
     @Environment(\.colorScheme) var scheme
     var fmt: AtlasFormat { .init(hidden: hidden) }
@@ -159,22 +158,6 @@ struct AtlasHome: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 23) {
-                HStack(alignment: .center, spacing: 9) {
-                    HStack(spacing: 10) {
-                        Image(systemName: "square.stack.3d.up.fill")
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 38, height: 38)
-                            .background(AtlasTheme.brand.gradient, in: RoundedRectangle(cornerRadius: 13))
-                            .accessibilityHidden(true)
-                        Text("Atlas").font(.system(.largeTitle, design: .rounded, weight: .bold))
-                            .tracking(-0.9).accessibilityAddTraits(.isHeader)
-                    }
-                    Spacer(minLength: 4)
-                    AtlasRoundAction(symbol: hidden ? "eye.slash" : "eye",
-                        label: hidden ? "Afficher les montants" : "Masquer les montants", identifier: "atlasPrivacy", action: togglePrivacy)
-                    AtlasRoundAction(symbol: "arrow.triangle.2.circlepath", label: "Synchroniser", identifier: "atlasSync", action: onSync)
-                }
                 hero
                 VStack(alignment: .leading, spacing: 11) {
                     sectionTitle("Mes comptes", detail: "\(snapshot.accounts.count)")
@@ -212,8 +195,7 @@ struct AtlasHome: View {
             .frame(maxWidth: .infinity)
         }
         .background { AtlasBackground() }
-        .toolbar(.hidden, for: .navigationBar)
-        .toolbar(.hidden, for: .tabBar)
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func sectionTitle(_ title: String, detail: String?) -> some View {
