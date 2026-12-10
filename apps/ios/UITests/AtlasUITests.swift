@@ -1,6 +1,19 @@
 import XCTest
 
 final class AtlasUITests: XCTestCase {
+    func testFilePickerCanOpenFromSyncSheet() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        app.buttons["atlasSync"].tap()
+        let input = app.buttons["atlasFileImport"]
+        XCTAssertTrue(input.waitForExistence(timeout: 10))
+        input.tap()
+        let cancel = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 15), "The system Files picker did not open")
+        cancel.tap()
+        XCTAssertTrue(input.waitForExistence(timeout: 10))
+    }
     func testCoreScreens() {
         continueAfterFailure = false
         let app = XCUIApplication()

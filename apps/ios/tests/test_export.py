@@ -24,6 +24,11 @@ def fixture(db):
         ('t3','2026-09-12','buy',NULL,'b','x',4,50,2,202),
         ('t4','2026-11-16','sell',NULL,'b','x',4,60,2,238),
         ('t5','2026-11-17','dividend',NULL,'b','w',NULL,NULL,0,4);
+    INSERT INTO transactions(id,date,type,account_id,security_id,quantity,price,fees,amount) VALUES
+        ('t6','2026-09-10','opening_cash','a',NULL,NULL,NULL,0,1100),
+        ('t7','2026-09-10','opening_cash','c',NULL,NULL,NULL,0,4500),
+        ('t8','2026-09-10','opening_cash','d',NULL,NULL,NULL,0,300),
+        ('t9','2026-09-10','opening_position','d','u',8,20,0,160);
     INSERT INTO portfolio_snapshots(date,total_value) VALUES
         ('2026-09-12',5558),('2026-09-13',5608),('2026-10-12',6500),('2026-11-16',6580),('2026-12-10',6722.5);
     INSERT INTO account_snapshots(account_id,date,total_value) VALUES

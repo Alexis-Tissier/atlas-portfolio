@@ -31,7 +31,7 @@ struct AtlasRoot: View {
                         }
                         ToolbarItem(placement: .topBarTrailing) {
                             Button { showSync = true } label: { Image(systemName: "arrow.triangle.2.circlepath") }
-                                .accessibilityLabel("Synchroniser")
+                                .accessibilityLabel("Synchroniser").accessibilityIdentifier("atlasSync")
                         }
                     }
             }.tabItem { Label("Accueil", systemImage: "house") }.tag(0)
@@ -45,24 +45,7 @@ struct AtlasRoot: View {
                 .tabItem { Label("Budget", systemImage: "wallet.bifold") }.tag(4)
         }.sheet(isPresented: $showSync) {
             NavigationStack { syncForm.toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fermer") { showSync = false } } } }
-        }.fileImporter(isPresented: $importing, allowedContentTypes: [.data], allowsMultipleSelection: false) { result in
-            do {
-                guard let url = try result.get().first else { return }
-                let access = url.startAccessingSecurityScopedResource()
-                defer { if access { url.stopAccessingSecurityScopedResource() } }
-                let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-                guard size <= AtlasCrypto.maximum else { throw AtlasError.invalid }
-                let bytes = try Data(contentsOf: url)
-                guard bytes.count <= AtlasCrypto.maximum else { throw AtlasError.invalid }
-                pending = bytes; isLocalUnlock = false; password = ""; error = ""
-            } catch { self.error = error.localizedDescription }
-        }.alert("Effacer la copie iPhone ?", isPresented: $resetting) {
-            Button("Effacer", role: .destructive) {
-                do { try LocalVault().clear(); lock(); hasLocal = false }
-                catch { self.error = error.localizedDescription }
-            }
-            Button("Annuler", role: .cancel) {}
-        } message: { Text("Cette action ne touche ni Atlas Windows ni les fichiers iCloud Drive.") }
+        }
         .onAppear { hasLocal = ((try? LocalVault().read()) ?? nil) != nil }
         .onChange(of: phase) { _, next in if next == .background { lock() } }
     }
@@ -73,7 +56,7 @@ struct AtlasRoot: View {
                 LabeledContent("Mode", value: demo ? "Démonstration" : "Copie locale")
                 if !demo { LabeledContent("Export", value: String(snapshot.created.prefix(10))) }
                 if !demo && snapshot.extras == nil { Text("Ancien export : refais une copie pour récupérer le journal, les biens et les performances détaillées.").font(.footnote) }
-                Button("Importer depuis Fichiers / iCloud Drive") { importing = true }
+                Button("Importer depuis Fichiers / iCloud Drive") { importing = true }.accessibilityIdentifier("atlasFileImport")
                 if hasLocal {
                     Button("Déverrouiller la dernière copie") {
                         do { pending = try LocalVault().read(); isLocalUnlock = true; error = "" }
@@ -93,6 +76,24 @@ struct AtlasRoot: View {
                 if hasLocal { Button("Effacer la copie iPhone", role: .destructive) { resetting = true } }
             } header: { Text("Confidentialité") } footer: { Text("Import manuel et chiffré. L’iPhone ne modifie pas la base Windows.") }
         }.navigationTitle("Synchroniser")
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.data], allowsMultipleSelection: false) { result in
+            do {
+                guard let url = try result.get().first else { return }
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                guard size <= AtlasCrypto.maximum else { throw AtlasError.invalid }
+                let bytes = try Data(contentsOf: url)
+                guard bytes.count <= AtlasCrypto.maximum else { throw AtlasError.invalid }
+                pending = bytes; isLocalUnlock = false; password = ""; error = ""
+            } catch { self.error = error.localizedDescription }
+        }.alert("Effacer la copie iPhone ?", isPresented: $resetting) {
+            Button("Effacer", role: .destructive) {
+                do { try LocalVault().clear(); lock(); hasLocal = false }
+                catch { self.error = error.localizedDescription }
+            }
+            Button("Annuler", role: .cancel) {}
+        } message: { Text("Cette action ne touche ni Atlas Windows ni les fichiers iCloud Drive.") }
     }
     private func lock() { snapshot = .demo; demo = true; password = ""; pending = nil; error = ""; isLocalUnlock = false }
     private func unlock() {
