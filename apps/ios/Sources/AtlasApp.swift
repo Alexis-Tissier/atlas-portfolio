@@ -117,13 +117,22 @@ struct AtlasRoot: View {
                     .accessibilityIdentifier("atlasVaultLocked")
                 Text("Tes données sont conservées sur cet iPhone. Pas besoin de réimporter le fichier.")
                     .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                Button("Déverrouiller la dernière copie") {
-                    openSavedCopy()
-                    showSync = true
-                }.buttonStyle(.borderedProminent).accessibilityIdentifier("atlasUnlockSaved")
+                if pending != nil && isLocalUnlock {
+                    SecureField("Phrase secrète", text: $password)
+                        .textContentType(.password).textFieldStyle(.roundedBorder)
+                        .accessibilityIdentifier("atlasVaultPassword")
+                        .onSubmit { if !password.isEmpty { unlock() } }
+                    Button("Déchiffrer et ouvrir") { unlock() }
+                        .buttonStyle(.borderedProminent).disabled(password.isEmpty)
+                        .accessibilityIdentifier("atlasVaultConfirm")
+                } else {
+                    Button("Déverrouiller la dernière copie") { openSavedCopy() }
+                        .buttonStyle(.borderedProminent).accessibilityIdentifier("atlasUnlockSaved")
+                }
+                if !error.isEmpty { Text(error).font(.footnote).foregroundStyle(.red).multilineTextAlignment(.center) }
                 Button("Gérer la synchronisation") { showSync = true }.font(.footnote.weight(.semibold))
             }.padding(24).frame(maxWidth: 350).modifier(AtlasSurface())
-        }.frame(maxWidth: .infinity, maxHeight: .infinity).ignoresSafeArea()
+        }.frame(maxWidth: .infinity, maxHeight: .infinity).ignoresSafeArea(.container)
     }
 
     private func loadVaultStatus() {
