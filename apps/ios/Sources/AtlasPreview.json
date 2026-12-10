@@ -41,7 +41,8 @@
       "price": 57.0,
       "average": 50.125,
       "security": "w",
-      "currency": "EUR"
+      "currency": "EUR",
+      "assetClass": "etf"
     },
     {
       "id": "q",
@@ -52,7 +53,8 @@
       "price": 19.0,
       "average": 20.0,
       "security": "u",
-      "currency": "EUR"
+      "currency": "EUR",
+      "assetClass": "etf"
     }
   ],
   "history": [
@@ -291,9 +293,10 @@
           "value": 1022.5
         }
       ],
+      "c": [],
       "d": [],
       "a": [],
-      "c": []
+      "": []
     },
     "performance": {
       "": {
@@ -301,35 +304,31 @@
         "withdrawals": 0.0,
         "opening": 0.0,
         "realized": 36.0,
-        "unrealized": 82.5,
+        "unrealized": 74.5,
         "dividends": 4.0,
         "fees": 5.5,
         "standaloneFees": 0.0,
-        "totalGain": 5722.5,
+        "totalGain": 6174.5,
         "capital": 1000.0,
-        "value": 6722.5,
-        "twr": 20.95178121626484,
+        "value": 7174.5,
+        "twr": null,
         "xirr": null,
         "flowAdjustedHistory": [
           {
-            "date": "2026-09-12",
+            "date": "2026-12-10",
             "value": 0.0
-          },
+          }
+        ],
+        "contributionsHistory": [
           {
-            "date": "2026-09-13",
-            "value": 0.8996041741633709
-          },
-          {
-            "date": "2026-10-12",
-            "value": 16.94854264123784
-          },
-          {
-            "date": "2026-11-16",
-            "value": 18.387909319899244
-          },
+            "date": "2026-09-10",
+            "value": 1000.0
+          }
+        ],
+        "gainsHistory": [
           {
             "date": "2026-12-10",
-            "value": 20.95178121626484
+            "value": 617.45
           }
         ]
       },
@@ -347,7 +346,14 @@
         "value": 452.0,
         "twr": null,
         "xirr": null,
-        "flowAdjustedHistory": []
+        "flowAdjustedHistory": [
+          {
+            "date": "2026-12-10",
+            "value": 0.0
+          }
+        ],
+        "contributionsHistory": [],
+        "gainsHistory": []
       },
       "a": {
         "deposits": 0.0,
@@ -363,7 +369,14 @@
         "value": 1200.0,
         "twr": null,
         "xirr": null,
-        "flowAdjustedHistory": []
+        "flowAdjustedHistory": [
+          {
+            "date": "2026-12-10",
+            "value": 0.0
+          }
+        ],
+        "contributionsHistory": [],
+        "gainsHistory": []
       },
       "c": {
         "deposits": 0.0,
@@ -379,7 +392,14 @@
         "value": 4500.0,
         "twr": null,
         "xirr": null,
-        "flowAdjustedHistory": []
+        "flowAdjustedHistory": [
+          {
+            "date": "2026-12-10",
+            "value": 0.0
+          }
+        ],
+        "contributionsHistory": [],
+        "gainsHistory": []
       },
       "b": {
         "deposits": 1000.0,
@@ -415,6 +435,34 @@
           {
             "date": "2026-12-10",
             "value": 2.4549098196392505
+          }
+        ],
+        "contributionsHistory": [
+          {
+            "date": "2026-09-10",
+            "value": 1000.0
+          }
+        ],
+        "gainsHistory": [
+          {
+            "date": "2026-09-12",
+            "value": -0.2
+          },
+          {
+            "date": "2026-09-13",
+            "value": 0.8
+          },
+          {
+            "date": "2026-10-12",
+            "value": 1.0
+          },
+          {
+            "date": "2026-11-16",
+            "value": 2.0
+          },
+          {
+            "date": "2026-12-10",
+            "value": 2.25
           }
         ]
       }

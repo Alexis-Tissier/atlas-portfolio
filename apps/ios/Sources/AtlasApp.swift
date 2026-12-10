@@ -87,11 +87,11 @@ struct AtlasRoot: View {
                 }
                 if !error.isEmpty { Text(error).font(.footnote).foregroundStyle(.red) }
             }
-            Section("Confidentialité") {
+            Section {
                 Toggle("Masquer les montants", isOn: $hidden)
                 Button("Verrouiller les données") { lock() }
                 if hasLocal { Button("Effacer la copie iPhone", role: .destructive) { resetting = true } }
-            } footer: { Text("Import manuel et chiffré. L’iPhone ne modifie pas la base Windows.") }
+            } header: { Text("Confidentialité") } footer: { Text("Import manuel et chiffré. L’iPhone ne modifie pas la base Windows.") }
         }.navigationTitle("Synchroniser")
     }
     private func lock() { snapshot = .demo; demo = true; password = ""; pending = nil; error = ""; isLocalUnlock = false }
@@ -99,7 +99,7 @@ struct AtlasRoot: View {
         guard let data = pending else { return }
         do {
             let next = try AtlasCrypto.decode(data, password: password)
-            let vault = LocalVault()
+            let vault = try LocalVault()
             if !isLocalUnlock {
                 if let old = try vault.read() {
                     let previous = try AtlasCrypto.decode(old, password: password)

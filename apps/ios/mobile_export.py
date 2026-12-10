@@ -129,12 +129,12 @@ def ledger(scope, positions, accounts, trades, history, as_of, realized_by_accou
             cost = (t["quantity"] or 0.) * (t["price"] or 0.)
             opening += cost
             flows.append((d, cost))
-        elif a in scope:
+        elif kind == "dividend" and (a or to) in scope:
+            dividends += n
+        elif kind == "fee" and (a or f) in scope:
+            standalone += abs(n)
+        elif kind in ("buy", "sell") and a in scope:
             fees += abs(t["fees"])
-            if kind == "dividend":
-                dividends += n
-            if kind == "fee":
-                standalone += abs(n)
         if signed:
             deposits += max(0., signed)
             withdrawals -= min(0., signed)
@@ -142,11 +142,33 @@ def ledger(scope, positions, accounts, trades, history, as_of, realized_by_accou
     value = sum(a["cash"] for a in accounts if a["id"] in scope) + sum(p["quantity"] * p["price"] for p in positions if p["account"] in scope)
     unrealized = sum(p["quantity"] * (p["price"] - p["average"]) for p in positions if p["account"] in scope)
     capital = opening + deposits - withdrawals
-    timeweighted, points = twr(history, flows)
+    # The desktop includes today's actual closing portfolio value in its TWR.
+    today = as_of[:10]
+    valuations = [*history, {"date": today, "value": value}]
+    timeweighted, points = twr(valuations, flows)
+    daily, by_day = 0., defaultdict(float)
+    for d, v in flows:
+        if d:
+            by_day[d] += v
+    combined = sorted(by_day.items())
+    flow_history, gain_history = [], []
+    for d, v in combined:
+        daily += v
+        flow_history.append(dict(date=d.isoformat(), value=daily))
+    daily, j = 0., 0
+    for d, v in sorted({p["date"]: p["value"] for p in valuations}.items()):
+        current = day(d)
+        if current is None: continue
+        while j < len(combined) and combined[j][0] <= current:
+            daily += combined[j][1]
+            j += 1
+        if daily > 1e-8:
+            gain_history.append(dict(date=d, value=100 * (v - daily) / daily))
     return dict(deposits=deposits, withdrawals=withdrawals, opening=opening,
                 realized=sum(realized_by_account[a] for a in scope), unrealized=unrealized, dividends=dividends,
                 fees=fees+standalone, standaloneFees=standalone, totalGain=value-capital, capital=capital, value=value,
-                twr=timeweighted, xirr=xirr([(d, -v) for d, v in flows] + [(day(as_of), value)]), flowAdjustedHistory=points)
+                twr=timeweighted, xirr=xirr([(d, -v) for d, v in flows] + ([(day(as_of), value)] if value > 0 else [])),
+                flowAdjustedHistory=points, contributionsHistory=flow_history, gainsHistory=gain_history)
 
 
 def cycles(trades):
@@ -202,7 +224,15 @@ def extras(db, accounts, positions, history, as_of):
     if "account_snapshots" in tables:
         for a, d, value in db.execute("SELECT account_id,date,total_value FROM account_snapshots ORDER BY date"):
             backs[a].append(dict(date=d, value=value))
-    performance = {"": ledger({a["id"] for a in accounts if a["included"]}, positions, accounts, trades, history, as_of, realized)}
+    scopes = {a["id"] for a in accounts}
+    if all(a["included"] for a in accounts):
+        combined_history = history
+    else:
+        account_values = {a: {p["date"]: p["value"] for p in backs[a]} for a in scopes}
+        # Only aggregate dates where every account has an actual observation.
+        common = set.intersection(*(set(series) for series in account_values.values())) if account_values else set()
+        combined_history = [dict(date=d, value=sum(series[d] for series in account_values.values())) for d in sorted(common)]
+    performance = {"": ledger(scopes, positions, accounts, trades, combined_history, as_of, realized)}
     performance.update({a["id"]: ledger({a["id"]}, positions, accounts, trades, backs[a["id"]], as_of, realized) for a in accounts})
     quote_symbols = {}
     if "price_update_status" in tables:
@@ -212,4 +242,4 @@ def extras(db, accounts, positions, history, as_of):
         if re.fullmatch(r"[A-Za-z0-9^_-]+\.[A-Za-z]{1,6}|\^?[A-Z0-9]{1,12}-EUR", ticker):
             quote_symbols.setdefault(sec, ticker)
     return dict(assets=assets, trades=list(reversed(trades)), closed=closed,
-                accountHistory=dict(backs), performance=performance, quoteSymbols=quote_symbols)
+                accountHistory={**backs, "": combined_history}, performance=performance, quoteSymbols=quote_symbols)

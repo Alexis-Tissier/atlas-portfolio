@@ -227,7 +227,7 @@ struct AtlasPerformance: View {
                         Text("Tout").tag(0); Text("1 mois").tag(1); Text("6 mois").tag(6); Text("1 an").tag(12)
                     }.pickerStyle(.segmented)
                     if !hidden {
-                        HistoryChart(points: trimmed(account.isEmpty ? snapshot.history : snapshot.extras?.accountHistory[account] ?? []))
+                        HistoryChart(points: trimmed(snapshot.extras?.accountHistory[account] ?? []))
                         if l.flowAdjustedHistory.count > 1 { HistoryChart(points: trimmed(l.flowAdjustedHistory), percent: true) }
                     }
                 }
@@ -248,12 +248,35 @@ struct AtlasPerformance: View {
                     ValueRow(title: "Apports", value: fmt.money(l.deposits))
                     ValueRow(title: "Retraits", value: fmt.money(l.withdrawals))
                 }
+                if !hidden {
+                    Section("Gain sur apports nets") {
+                        HistoryChart(points: trimmed(l.gainsHistory ?? []), percent: true)
+                    }
+                    Section("Cumul des apports nets") {
+                        HistoryChart(points: trimmed(l.contributionsHistory ?? []))
+                    }
+                }
+                if account.isEmpty {
+                    Section("Résultat par compte") {
+                        ForEach(snapshot.accounts) { a in
+                            if let data = snapshot.extras?.performance[a.id] {
+                                ValueRow(title: a.name, value: fmt.money(data.totalGain), detail: "Capital net : " + fmt.money(data.capital))
+                            }
+                        }
+                    }
+                }
+                Section("Plus-value latente par classe") {
+                    let groups = Dictionary(grouping: snapshot.positions.filter { account.isEmpty || $0.account == account }, by: { $0.assetClass ?? "other" })
+                    ForEach(groups.keys.sorted(), id: \.self) { k in
+                        ValueRow(title: ["stock":"Actions","etf":"ETF","crypto":"Crypto","fund":"Fonds","bond":"Obligations"][k] ?? "Autres", value: fmt.money(groups[k]?.reduce(0.0) { $0 + $1.gain } ?? 0))
+                    }
+                }
                 Section("Positions fermées") {
                     let closed = (snapshot.extras?.closed ?? []).filter { account.isEmpty || $0.account == account }
                     if closed.isEmpty { Text("Aucune position fermée avec un historique complet.").foregroundStyle(.secondary) }
                     else {
-                        let capital = closed.reduce(0.) { $0 + $1.cost }
-                        let gains = closed.reduce(0.) { $0 + $1.gain }
+                        let capital = closed.reduce(0.0) { $0 + $1.cost }
+                        let gains = closed.reduce(0.0) { $0 + $1.gain }
                         let wins = closed.filter { $0.gain > 0.000001 }.count
                         Metrics(pairs: [
                             ("Cycles", String(closed.count)),

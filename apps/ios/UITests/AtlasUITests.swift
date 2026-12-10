@@ -6,7 +6,7 @@ final class AtlasUITests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
         func check(_ text: String) {
-            XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", text)).firstMatch.waitForExistence(timeout: 10), text)
+            XCTAssertTrue(app.descendants(matching: .any).containing(NSPredicate(format: "label CONTAINS[c] %@", text)).firstMatch.waitForExistence(timeout: 10), text)
         }
         func shot(_ name: String) {
             let item = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -18,7 +18,9 @@ final class AtlasUITests: XCTestCase {
         check("ETF Monde exemple"); shot("02-Positions")
         app.staticTexts["ETF Monde exemple"].firstMatch.tap()
         check("PRU")
-        app.swipeUp()
+        let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.80))
+        let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.49))
+        bottom.press(forDuration: 0.08, thenDragTo: top)
         check("bougies"); shot("03-Fiche")
         app.navigationBars.buttons.firstMatch.tap()
         app.buttons["Fermées"].tap()

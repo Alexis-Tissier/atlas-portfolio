@@ -36,10 +36,10 @@ def snapshot_from(path):
             raise ValueError("Prototype supports EUR account balances only")
         accounts=[dict(id=i,name=n,kind=t,cash=c,included=bool(w)) for i,n,t,c,w in db.execute("SELECT id,name,type,cash_balance,include_in_net_worth FROM accounts ORDER BY name,id")]
         if not accounts: raise ValueError("No accounts")
-        positions=[dict(id=i,account=a,name=n,ticker=t,quantity=q,price=p,average=avg,security=sec,currency=currency) for i,a,n,t,q,p,avg,sec,currency in db.execute("""
+        positions=[dict(id=i,account=a,name=n,ticker=t,quantity=q,price=p,average=avg,security=sec,currency=currency,assetClass=asset_class) for i,a,n,t,q,p,avg,sec,currency,asset_class in db.execute("""
             SELECT p.id,p.account_id,s.name,s.ticker,p.quantity,
                 p.current_price,
-                p.average_price,s.id,s.currency FROM positions p JOIN securities s ON s.id=p.security_id
+                p.average_price,s.id,s.currency,s.asset_class FROM positions p JOIN securities s ON s.id=p.security_id
             WHERE p.quantity>0 ORDER BY p.quantity*p.current_price DESC,p.id
         """)]
         history=[dict(date=d,value=v) for d,v in db.execute("SELECT date,total_value FROM portfolio_snapshots ORDER BY date")]

@@ -19,6 +19,7 @@ struct AtlasPosition: Codable, Identifiable {
     let average: Double
     var security: String? = nil
     var currency: String? = nil
+    var assetClass: String? = nil
     var value: Double { quantity * price }
     var cost: Double { quantity * average }
     var gain: Double { value - cost }
@@ -76,6 +77,8 @@ struct AtlasLedgerTotals: Codable {
     let totalGain: Double, capital: Double, value: Double
     let twr: Double?, xirr: Double?
     let flowAdjustedHistory: [AtlasPoint]
+    var contributionsHistory: [AtlasPoint]? = nil
+    var gainsHistory: [AtlasPoint]? = nil
 }
 struct AtlasExtras: Codable {
     let assets: [AtlasAsset]
