@@ -39,9 +39,9 @@ private struct Metrics: View {
             ForEach(pairs.indices, id: \.self) { i in
                 VStack(alignment: .leading, spacing: 6) {
                     Text(pairs[i].0).font(.caption).foregroundStyle(.secondary)
-                    Text(pairs[i].1).font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
+                    Text(pairs[i].1).font(.system(.headline, design: .rounded, weight: .bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                    .background(Color.secondary.opacity(0.075), in: RoundedRectangle(cornerRadius: 12))
+                    .background(AtlasTheme.brand.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
                     .accessibilityElement(children: .combine)
             }
         }.padding(.vertical, 4)
@@ -71,36 +71,175 @@ private struct HistoryChart: View {
 
 struct AtlasHome: View {
     let snapshot: AtlasSnapshot, demo: Bool, hidden: Bool
+    let togglePrivacy: () -> Void
+    let onSync: () -> Void
+    @Environment(\.colorScheme) var scheme
     var fmt: AtlasFormat { .init(hidden: hidden) }
+
     var body: some View {
-        List {
-            Section {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Patrimoine net").font(.subheadline).foregroundStyle(.secondary)
-                    Text(fmt.money(snapshot.total)).font(.largeTitle.weight(.semibold)).monospacedDigit()
-                    Text(demo ? "Données fictives" : "Dernier export · " + String(snapshot.created.prefix(10)))
-                        .font(.caption).foregroundStyle(.secondary)
-                    if !hidden { HistoryChart(points: snapshot.history) }
-                }.padding(.vertical, 8)
-            }
-            Section("Mes comptes") {
-                ForEach(snapshot.accounts) { account in
-                    let total = account.cash + snapshot.positions.filter { $0.account == account.id }.reduce(0) { $0 + $1.value }
-                    ValueRow(title: account.name, value: fmt.money(total), detail: account.included ? nil : "Hors patrimoine")
-                }
-            }
-            Section("Biens personnels") {
-                if let extras = snapshot.extras {
-                    if extras.assets.isEmpty { Text("Aucun bien personnel enregistré.").foregroundStyle(.secondary) }
-                    ForEach(extras.assets) { asset in
-                        VStack(alignment: .leading, spacing: 5) {
-                            ValueRow(title: asset.name, value: fmt.money(asset.net), detail: asset.kind + (asset.included ? " · Inclus" : " · Hors patrimoine"))
-                            if asset.debt != 0 { Text("Estimation " + fmt.money(asset.estimate) + " · Crédit " + fmt.money(asset.debt)).font(.caption).foregroundStyle(.secondary) }
-                        }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 23) {
+                HStack(alignment: .center, spacing: 9) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "square.stack.3d.up.fill")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 38, height: 38)
+                            .background(AtlasTheme.brand.gradient, in: RoundedRectangle(cornerRadius: 13))
+                            .accessibilityHidden(true)
+                        Text("Atlas").font(.system(.largeTitle, design: .rounded, weight: .bold))
+                            .tracking(-0.9).accessibilityAddTraits(.isHeader)
                     }
-                } else { Text("Disponible avec un nouvel export Atlas Windows.").foregroundStyle(.secondary) }
+                    Spacer(minLength: 4)
+                    AtlasRoundAction(symbol: hidden ? "eye.slash" : "eye",
+                        label: hidden ? "Afficher les montants" : "Masquer les montants", identifier: "atlasPrivacy", action: togglePrivacy)
+                    AtlasRoundAction(symbol: "arrow.triangle.2.circlepath", label: "Synchroniser", identifier: "atlasSync", action: onSync)
+                }
+                hero
+                VStack(alignment: .leading, spacing: 11) {
+                    sectionTitle("Mes comptes", detail: "\(snapshot.accounts.count)")
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 146), spacing: 9)], spacing: 9) {
+                        ForEach(snapshot.accounts) { account in accountTile(account) }
+                    }
+                }
+                VStack(alignment: .leading, spacing: 11) {
+                    sectionTitle("Biens personnels", detail: nil)
+                    if let extras = snapshot.extras, !extras.assets.isEmpty {
+                        VStack(spacing: 12) {
+                            ForEach(extras.assets) { asset in
+                                HStack(alignment: .center, spacing: 11) {
+                                    AtlasGlyph(icon: asset.kind == "Immobilier" ? "building.2.fill" : "car.side.fill", tint: AtlasTheme.brand)
+                                    ValueRow(title: asset.name, value: fmt.money(asset.net),
+                                             detail: asset.kind + (asset.included ? " · Inclus" : " · Hors patrimoine"))
+                                }
+                                if asset.id != extras.assets.last?.id { Divider().padding(.leading, 50) }
+                            }
+                        }.padding(15).modifier(AtlasSurface())
+                    } else {
+                        HStack(spacing: 10) {
+                            AtlasGlyph(icon: "house.and.flag.fill")
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(snapshot.extras == nil ? "Biens non importés" : "Aucun bien enregistré").font(.subheadline.weight(.semibold))
+                                if snapshot.extras == nil {
+                                    Button("Importer un export récent", action: onSync).font(.footnote.weight(.medium))
+                                }
+                            }
+                            Spacer(minLength: 0)
+                        }.padding(14).modifier(AtlasSurface())
+                    }
+                }
+            }.frame(maxWidth: 570).padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 14)
+            .frame(maxWidth: .infinity)
+        }
+        .background { AtlasBackground() }
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private func sectionTitle(_ title: String, detail: String?) -> some View {
+        HStack {
+            Text(title).font(.system(.title3, design: .rounded, weight: .bold)).accessibilityAddTraits(.isHeader)
+            Spacer()
+            if let detail {
+                Text(detail).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 9).padding(.vertical, 4)
+                    .background(AtlasTheme.brand.opacity(0.10), in: Capsule())
+                    .accessibilityLabel("\(detail) comptes")
             }
-        }.navigationTitle("Atlas")
+        }
+        .padding(.horizontal, 2)
+    }
+
+    private var hero: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(alignment: .center) {
+                Label("Patrimoine net", systemImage: "circle.hexagongrid")
+                    .font(.subheadline.weight(.medium)).foregroundStyle(.white.opacity(0.83))
+                Spacer(minLength: 4)
+                Text(demo ? "Données fictives" : "Copie locale").font(.caption2.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 9).padding(.vertical, 5)
+                    .background(.white.opacity(0.14), in: Capsule())
+            }
+            Text(fmt.money(snapshot.total))
+                .font(.system(.largeTitle, design: .rounded, weight: .bold)).monospacedDigit()
+                .contentTransition(.numericText()).minimumScaleFactor(0.52).lineLimit(1)
+                .foregroundStyle(.white)
+                .accessibilityLabel(hidden ? "Montant masqué" : fmt.money(snapshot.total))
+            if !hidden && snapshot.history.count > 1 { heroHistory }
+            else if hidden {
+                HStack(spacing: 6) {
+                    Image(systemName: "lock.fill")
+                    Text("Montants masqués")
+                }.font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.78))
+            }
+            if !demo {
+                Text("Export du " + displayDate(snapshot.created))
+                    .font(.caption2).foregroundStyle(.white.opacity(0.77))
+            }
+        }
+        .padding(18)
+        .background {
+            RoundedRectangle(cornerRadius: 28)
+                .fill(LinearGradient(colors: [AtlasTheme.midnight, Color(red: 0.13, green: 0.19, blue: 0.49), Color(red: 0.22, green: 0.28, blue: 0.63)], startPoint: .bottomLeading, endPoint: .topTrailing))
+                .overlay(alignment: .topTrailing) {
+                    Circle().fill(AtlasTheme.sky.opacity(0.19)).frame(width: 150).blur(radius: 37)
+                        .offset(x: 28, y: -76)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 28))
+                .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(.white.opacity(0.16), lineWidth: 1))
+        }
+        .shadow(color: AtlasTheme.midnight.opacity(scheme == .dark ? 0.32 : 0.21), radius: 16, x: 0, y: 8)
+    }
+
+    private var heroHistory: some View {
+        let series = snapshot.history.sorted { $0.date < $1.date }
+        let low = series.map(\.value).min() ?? 0
+        let high = series.map(\.value).max() ?? low
+        let margin = max((high - low) * 0.12, abs(high) * 0.005, 0.01)
+        return Chart(series) { point in
+            AreaMark(x: .value("Date", point.date),
+                     yStart: .value("Base", low - margin), yEnd: .value("Patrimoine", point.value))
+                .foregroundStyle(LinearGradient(colors: [AtlasTheme.sky.opacity(0.4), AtlasTheme.sky.opacity(0.015)], startPoint: .top, endPoint: .bottom))
+            LineMark(x: .value("Date", point.date), y: .value("Patrimoine", point.value))
+                .foregroundStyle(AtlasTheme.sky).lineStyle(StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
+        }
+        .chartXAxis(.hidden).chartYAxis(.hidden)
+        .chartYScale(domain: (low - margin)...(high + margin))
+        .frame(height: 59)
+        .accessibilityLabel("Historique des valorisations")
+    }
+
+    private func displayDate(_ value: String) -> String {
+        let iso = String(value.prefix(10))
+        if let date = try? Date(iso, strategy: Date.ISO8601FormatStyle().year().month().day().dateSeparator(.dash)) {
+            return date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(Locale(identifier: "fr_FR")))
+        }
+        return iso
+    }
+
+    private func accountTile(_ account: AtlasAccount) -> some View {
+        let total = account.cash + snapshot.positions.filter { $0.account == account.id }.reduce(0) { $0 + $1.value }
+        let style: (String, Color) = switch account.kind {
+        case "pea", "pea_pme", "cto": ("chart.line.uptrend.xyaxis", AtlasTheme.brand)
+        case "livret_a", "savings": ("percent", Color(red: 0.13, green: 0.49, blue: 0.40))
+        case "insurance", "life_insurance", "assurance_vie": ("shield.lefthalf.filled", AtlasTheme.brand)
+        case "crypto", "crypto_wallet": ("bitcoinsign", Color(red: 0.76, green: 0.39, blue: 0.13))
+        default: ("creditcard.fill", Color(red: 0.27, green: 0.43, blue: 0.68))
+        }
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 7) {
+                AtlasGlyph(icon: style.0, tint: style.1, size: 31)
+                Text(account.name).font(.subheadline.weight(.semibold)).lineLimit(2)
+                Spacer(minLength: 0)
+            }
+            Text(fmt.money(total)).font(.system(.title3, design: .rounded, weight: .bold)).monospacedDigit()
+                .lineLimit(1).minimumScaleFactor(0.56)
+            if !account.included { Text("Hors patrimoine").font(.caption2).foregroundStyle(.secondary) }
+        }
+        .frame(maxWidth: .infinity, minHeight: 65, alignment: .leading)
+        .padding(12)
+        .modifier(AtlasSurface(radius: 19))
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -112,6 +251,7 @@ struct AtlasPositions: View {
     func matches(_ text: String) -> Bool { search.isEmpty || text.localizedCaseInsensitiveContains(search) }
     var body: some View {
         List {
+            AtlasScreenLead(kicker: "PORTEFEUILLE", heading: "Positions", hint: "Lignes ouvertes et cycles clôturés", icon: "chart.pie.fill")
             Picker("État", selection: $mode) {
                 Text("Ouvertes").tag(0); Text("Fermées").tag(1)
             }.pickerStyle(.segmented).listRowBackground(Color.clear).listRowInsets(.init())
@@ -136,7 +276,7 @@ struct AtlasPositions: View {
                     }
                 }
             }
-        }.navigationTitle("Positions").searchable(text: $search, prompt: "Nom ou symbole")
+        }.atlasList().navigationTitle("").navigationBarTitleDisplayMode(.inline).searchable(text: $search, prompt: "Nom ou symbole")
     }
 }
 
@@ -155,6 +295,7 @@ struct AtlasTrades: View {
     }
     var body: some View {
         List {
+            AtlasScreenLead(kicker: "JOURNAL", heading: "Transactions", hint: "Achats, ventes et mouvements", icon: "arrow.left.arrow.right")
             if snapshot.extras != nil {
                 Section("Filtres") {
                     Picker("Compte", selection: $account) {
@@ -183,12 +324,17 @@ struct AtlasTrades: View {
                                 if let price = t.price { LabeledContent("Prix unitaire enregistré", value: fmt.number(price)) }
                                 LabeledContent("Montant", value: fmt.money(t.amount))
                                 LabeledContent("Frais", value: fmt.money(t.fees))
-                            }.navigationTitle(t.kind)
-                        } label: { ValueRow(title: t.name ?? t.kind, value: fmt.money(t.amount), detail: t.date + (t.name == nil ? "" : " · " + t.kind)) }
+                            }.atlasList().navigationTitle(t.kind)
+                        } label: {
+                            HStack(spacing: 9) {
+                                AtlasGlyph(icon: t.type == "buy" ? "arrow.down.left" : (t.type == "sell" ? "arrow.up.right" : "arrow.left.arrow.right"), size: 34)
+                                ValueRow(title: t.name ?? t.kind, value: fmt.money(t.amount), detail: t.date + (t.name == nil ? "" : " · " + t.kind))
+                            }
+                        }
                     }
                 }
             } else { Text("Refais ton export Atlas Windows pour charger le journal.").foregroundStyle(.secondary) }
-        }.navigationTitle("Transactions").searchable(text: $search, prompt: "Rechercher une transaction")
+        }.atlasList().navigationTitle("").navigationBarTitleDisplayMode(.inline).searchable(text: $search, prompt: "Rechercher une transaction")
     }
 }
 
@@ -206,6 +352,7 @@ struct AtlasPerformance: View {
     }
     var body: some View {
         List {
+            AtlasScreenLead(kicker: "PORTEFEUILLE", heading: "Performance", hint: "Rendements, gains et apports", icon: "chart.line.uptrend.xyaxis")
             Section {
                 Picker("Compte", selection: $account) {
                     Text("Tous les comptes").tag("")
@@ -290,7 +437,7 @@ struct AtlasPerformance: View {
                     }
                 }
             } else { Text("Performance détaillée disponible avec le nouvel export.").foregroundStyle(.secondary) }
-        }.navigationTitle("Performance")
+        }.atlasList().navigationTitle("").navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -314,6 +461,7 @@ struct AtlasBudget: View {
             .map { (name: $0.key, cents: $0.value.reduce(0) { $0 - $1.amountCents }) }.sorted { $0.cents > $1.cents }
         let reviewCount = items.filter { $0.review ?? ($0.category == "À vérifier") }.count
         List {
+            AtlasScreenLead(kicker: "ARGENT AU QUOTIDIEN", heading: "Budget", hint: "Revenus, dépenses et investissements", icon: "wallet.bifold.fill")
             Section("Période") {
                 Picker("Mois", selection: $month) {
                     Text("Tous").tag("")
@@ -349,7 +497,7 @@ struct AtlasBudget: View {
                     ValueRow(title: m.merchant, value: amount(m.amountCents), detail: m.date + " · " + m.category)
                 }
             }
-        }.navigationTitle("Budget")
+        }.atlasList().navigationTitle("").navigationBarTitleDisplayMode(.inline)
     }
     private func amount(_ cents: Int) -> String { fmt.money(Double(cents) / 100) }
 }

@@ -93,7 +93,7 @@ struct AtlasPositionDetail: View {
                     }
                 }
             }
-        }.navigationTitle(name).navigationBarTitleDisplayMode(.inline)
+        }.atlasList().navigationTitle(name).navigationBarTitleDisplayMode(.inline)
         .onAppear { if demo { demoChart() } }
         .onChange(of: period) { _, _ in
             if demo { demoChart() }

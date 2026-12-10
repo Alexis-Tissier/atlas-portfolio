@@ -26,8 +26,11 @@ final class AtlasUITests: XCTestCase {
             item.name = name; item.lifetime = .keepAlways; add(item)
         }
         check("Données fictives"); shot("01-Accueil")
-        let tabs = app.tabBars.firstMatch
-        tabs.buttons["Positions"].tap()
+        let privacy = app.buttons["atlasPrivacy"]
+        privacy.tap()
+        check("Montants masqués"); shot("01b-Confidentialite")
+        privacy.tap()
+        app.buttons["atlasTab-1"].tap()
         check("ETF Monde exemple"); shot("02-Positions")
         app.staticTexts["ETF Monde exemple"].firstMatch.tap()
         check("PRU")
@@ -38,11 +41,11 @@ final class AtlasUITests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         app.buttons["Fermées"].tap()
         check("Action exemple"); shot("04-Fermées")
-        tabs.buttons["Transactions"].tap()
+        app.buttons["atlasTab-2"].tap()
         check("Journal"); shot("05-Transactions")
-        tabs.buttons["Performance"].tap()
+        app.buttons["atlasTab-3"].tap()
         check("Rendement annualisé"); shot("06-Performance")
-        tabs.buttons["Budget"].tap()
+        app.buttons["atlasTab-4"].tap()
         check("Avant investissements"); shot("07-Budget")
     }
 }

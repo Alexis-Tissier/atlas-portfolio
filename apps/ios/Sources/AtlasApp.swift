@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 @main struct AtlasMobileApp: App {
-    var body: some Scene { WindowGroup { AtlasRoot().tint(Color(red: 0.13, green: 0.33, blue: 0.73)) } }
+    var body: some Scene { WindowGroup { AtlasRoot().tint(AtlasTheme.brand) } }
 }
 
 struct AtlasRoot: View {
@@ -15,39 +15,37 @@ struct AtlasRoot: View {
     @State private var error = ""
     @State private var hasLocal = false
     @State private var isLocalUnlock = false
-    @State private var selected = 0
+    @State private var selected: AtlasTab = .home
     @State private var resetting = false
     @State private var showSync = false
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        TabView(selection: $selected) {
-            NavigationStack {
-                AtlasHome(snapshot: snapshot, demo: demo, hidden: hidden)
-                    .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button { hidden.toggle() } label: { Image(systemName: hidden ? "eye.slash" : "eye") }
-                                .accessibilityLabel(hidden ? "Afficher les montants" : "Masquer les montants")
-                        }
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button { showSync = true } label: { Image(systemName: "arrow.triangle.2.circlepath") }
-                                .accessibilityLabel("Synchroniser").accessibilityIdentifier("atlasSync")
-                        }
-                    }
-            }.tabItem { Label("Accueil", systemImage: "house") }.tag(0)
-            NavigationStack { AtlasPositions(snapshot: snapshot, demo: demo, hidden: hidden) }
-                .tabItem { Label("Positions", systemImage: "chart.pie") }.tag(1)
-            NavigationStack { AtlasTrades(snapshot: snapshot, hidden: hidden) }
-                .tabItem { Label("Transactions", systemImage: "list.bullet.rectangle") }.tag(2)
-            NavigationStack { AtlasPerformance(snapshot: snapshot, hidden: hidden) }
-                .tabItem { Label("Performance", systemImage: "chart.xyaxis.line") }.tag(3)
-            NavigationStack { AtlasBudget(snapshot: snapshot, hidden: hidden) }
-                .tabItem { Label("Budget", systemImage: "wallet.bifold") }.tag(4)
-        }.sheet(isPresented: $showSync) {
+        ZStack {
+            AtlasBackground()
+            surfaced(.home) {
+                AtlasHome(snapshot: snapshot, demo: demo, hidden: hidden,
+                          togglePrivacy: { hidden.toggle() }, onSync: { showSync = true })
+            }
+            surfaced(.positions) { AtlasPositions(snapshot: snapshot, demo: demo, hidden: hidden) }
+            surfaced(.transactions) { AtlasTrades(snapshot: snapshot, hidden: hidden) }
+            surfaced(.performance) { AtlasPerformance(snapshot: snapshot, hidden: hidden) }
+            surfaced(.budget) { AtlasBudget(snapshot: snapshot, hidden: hidden) }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 1) { AtlasDock(selected: $selected) }
+        .sheet(isPresented: $showSync) {
             NavigationStack { syncForm.toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fermer") { showSync = false } } } }
         }
         .onAppear { hasLocal = ((try? LocalVault().read()) ?? nil) != nil }
         .onChange(of: phase) { _, next in if next == .background { lock() } }
+    }
+
+    private func surfaced<Content: View>(_ tab: AtlasTab, @ViewBuilder content: () -> Content) -> some View {
+        NavigationStack { content() }
+            .opacity(selected == tab ? 1 : 0)
+            .allowsHitTesting(selected == tab)
+            .accessibilityHidden(selected != tab)
+            .zIndex(selected == tab ? 1 : 0)
     }
 
     private var syncForm: some View {
@@ -75,7 +73,7 @@ struct AtlasRoot: View {
                 Button("Verrouiller les données") { lock() }
                 if hasLocal { Button("Effacer la copie iPhone", role: .destructive) { resetting = true } }
             } header: { Text("Confidentialité") } footer: { Text("Import manuel et chiffré. L’iPhone ne modifie pas la base Windows.") }
-        }.navigationTitle("Synchroniser")
+        }.atlasList().navigationTitle("Synchroniser").navigationBarTitleDisplayMode(.inline)
         .fileImporter(isPresented: $importing, allowedContentTypes: [.data], allowsMultipleSelection: false) { result in
             do {
                 guard let url = try result.get().first else { return }
@@ -108,7 +106,7 @@ struct AtlasRoot: View {
                 }
                 try vault.write(data)
             }
-            snapshot = next; demo = false; hasLocal = true; pending = nil; password = ""; error = ""; showSync = false; selected = 0
+            snapshot = next; demo = false; hasLocal = true; pending = nil; password = ""; error = ""; showSync = false; selected = .home
         } catch { self.error = error.localizedDescription; password = "" }
     }
 }

@@ -1,4 +1,4 @@
-# Atlas iPhone · version de travail 0.0.2
+# Atlas iPhone · version de travail 0.0.3
 
 Application native SwiftUI pour iOS 17 et ultérieur. Les cinq onglets sont Accueil,
 Positions, Transactions, Performance et Budget. Le bouton de synchronisation se
