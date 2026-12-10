@@ -45,7 +45,7 @@ jobs:
           DEVICE="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; models=[x for k in sorted(d,reverse=True) for x in d[k] if x["name"].startswith("iPhone")]; pref=next((x for x in models if x["name"] in ("iPhone 17","iPhone 16")),models[0]); print(pref["udid"])')"
           xcrun simctl boot "$DEVICE" || true
           xcrun simctl bootstatus "$DEVICE" -b
-          xcodebuild test -project AtlasMobile.xcodeproj -scheme AtlasMobile -destination "id=$DEVICE" -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/atlas.xcresult" -derivedDataPath "$RUNNER_TEMP/atlas-sim" CODE_SIGNING_ALLOWED=NO >"$RUNNER_TEMP/atlas-preview/simulator.txt" 2>&1 || { tail -125 "$RUNNER_TEMP/atlas-preview/simulator.txt"; exit 1; }
+          xcodebuild test -project AtlasMobile.xcodeproj -scheme AtlasMobile -destination "id=$DEVICE" -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/atlas.xcresult" -derivedDataPath "$RUNNER_TEMP/atlas-sim" CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- >"$RUNNER_TEMP/atlas-preview/simulator.txt" 2>&1 || { tail -125 "$RUNNER_TEMP/atlas-preview/simulator.txt"; exit 1; }
       - name: Export simulator screenshots
         if: always()
         run: |

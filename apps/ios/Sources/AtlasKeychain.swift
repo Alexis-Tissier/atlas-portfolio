@@ -1,7 +1,9 @@
 import Foundation
 import Security
+import OSLog
 
 enum AtlasKeychain {
+    private static let log = Logger(subsystem: "com.atlasportfolio.mobile", category: "keychain")
     private static let service = "com.atlasportfolio.mobile.unlock"
     private static var account: String {
         #if DEBUG
@@ -31,8 +33,13 @@ enum AtlasKeychain {
                                        kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
         let result = SecItemUpdate(item as CFDictionary, updates as CFDictionary)
         if result == errSecSuccess { return true }
-        guard result == errSecItemNotFound else { return false }
-        return SecItemAdd(item.merging(updates) { _, rhs in rhs } as CFDictionary, nil) == errSecSuccess
+        guard result == errSecItemNotFound else {
+            log.error("Keychain update unavailable: \(result, privacy: .public)")
+            return false
+        }
+        let inserted = SecItemAdd(item.merging(updates) { _, rhs in rhs } as CFDictionary, nil)
+        if inserted != errSecSuccess { log.error("Keychain add unavailable: \(inserted, privacy: .public)") }
+        return inserted == errSecSuccess
     }
     @discardableResult static func clear() -> Bool {
         let result = SecItemDelete(item as CFDictionary)
