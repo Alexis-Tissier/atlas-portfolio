@@ -2,6 +2,7 @@
 from collections import defaultdict
 from datetime import date
 import math
+from functools import lru_cache
 import re
 import unicodedata
 
@@ -146,6 +147,10 @@ def ledger(scope, positions, accounts, trades, history, as_of, realized_by_accou
     today = as_of[:10]
     valuations = [*history, {"date": today, "value": value}]
     timeweighted, points = twr(valuations, flows)
+    estimated_dates = {p["date"] for p in valuations if p.get("reconstructed")}
+    for p in points:
+        if p["date"] in estimated_dates:
+            p["reconstructed"] = True
     daily, by_day = 0., defaultdict(float)
     for d, v in flows:
         if d:
@@ -163,7 +168,7 @@ def ledger(scope, positions, accounts, trades, history, as_of, realized_by_accou
             daily += combined[j][1]
             j += 1
         if daily > 1e-8:
-            gain_history.append(dict(date=d, value=100 * (v - daily) / daily))
+            gain_history.append(dict(date=d, value=100 * (v - daily) / daily, reconstructed=d in estimated_dates))
     return dict(deposits=deposits, withdrawals=withdrawals, opening=opening,
                 realized=sum(realized_by_account[a] for a in scope), unrealized=unrealized, dividends=dividends,
                 fees=fees+standalone, standaloneFees=standalone, totalGain=value-capital, capital=capital, value=value,
@@ -202,6 +207,128 @@ def cycles(trades):
     return list(reversed(results)), realized
 
 
+# Mirrors the v0.1.19 desktop recovery in reconstructed_history / fill_missing_history.
+# Work on the read-only SQLite copy; only recorded EUR quotes can fill absent dates.
+HISTORY_SQL = """
+    WITH RECURSIVE
+    cash_events AS (
+      SELECT date, COALESCE(to_account_id, account_id) AS account_id, amount AS delta FROM transactions WHERE type='deposit'
+      UNION ALL SELECT date, COALESCE(from_account_id, account_id), -amount FROM transactions WHERE type='withdrawal'
+      UNION ALL SELECT date, from_account_id, -amount FROM transactions WHERE type='transfer'
+      UNION ALL SELECT date, to_account_id, amount FROM transactions WHERE type='transfer'
+      UNION ALL SELECT date, account_id, amount FROM transactions WHERE type='opening_cash'
+      UNION ALL SELECT date, COALESCE(account_id,to_account_id), amount FROM transactions WHERE type='dividend'
+      UNION ALL SELECT date, COALESCE(account_id,from_account_id), -amount FROM transactions WHERE type='fee'
+      UNION ALL SELECT date, account_id, -(quantity*price+fees) FROM transactions WHERE type='buy'
+      UNION ALL SELECT date, account_id, quantity*price-fees FROM transactions WHERE type='sell'
+    ),
+    capital_events AS (
+      SELECT date, COALESCE(to_account_id,account_id) AS account_id, amount AS delta FROM transactions WHERE type='deposit'
+      UNION ALL SELECT date, COALESCE(from_account_id,account_id), -amount FROM transactions WHERE type='withdrawal'
+      UNION ALL SELECT date, from_account_id, -amount FROM transactions WHERE type='transfer'
+      UNION ALL SELECT date, to_account_id, amount FROM transactions WHERE type='transfer'
+      UNION ALL SELECT date, account_id, amount FROM transactions WHERE type='opening_cash'
+      UNION ALL SELECT date, account_id, quantity*price FROM transactions WHERE type='opening_position'
+    ),
+    quantity_events AS (
+      SELECT date, account_id, security_id, CASE WHEN type='sell' THEN -quantity ELSE quantity END AS delta
+      FROM transactions WHERE type IN ('buy','sell','opening_position')
+    ),
+    keys AS (
+      SELECT account_id,security_id FROM positions
+      UNION SELECT account_id,security_id FROM quantity_events WHERE account_id IS NOT NULL AND security_id IS NOT NULL
+    ),
+    valid_accounts AS (
+      SELECT a.id FROM accounts a
+      WHERE ABS(a.cash_balance-COALESCE((SELECT SUM(c.delta) FROM cash_events c WHERE c.account_id=a.id),0))<=0.02
+      AND NOT EXISTS (
+        SELECT 1 FROM keys k WHERE k.account_id=a.id AND
+        ABS(COALESCE((SELECT SUM(q.delta) FROM quantity_events q WHERE q.account_id=k.account_id AND q.security_id=k.security_id),0)
+        -COALESCE((SELECT SUM(p.quantity) FROM positions p WHERE p.account_id=k.account_id AND p.security_id=k.security_id),0))>0.000001
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM transactions t WHERE t.account_id=a.id AND t.type IN ('buy','sell','opening_position')
+        AND (t.security_id IS NULL OR t.quantity IS NULL OR t.price IS NULL)
+      )
+    ),
+    dates(date) AS (
+      SELECT MIN(date) FROM transactions WHERE date<date(?1)
+      UNION ALL SELECT date(date,'+1 day') FROM dates
+      WHERE date IS NOT NULL AND date<date(?1,'-1 day')
+    ),
+    holdings AS (
+      SELECT d.date,k.account_id,k.security_id,
+        COALESCE((SELECT SUM(q.delta) FROM quantity_events q WHERE q.account_id=k.account_id AND q.security_id=k.security_id AND q.date<=d.date),0) AS qty
+      FROM dates d CROSS JOIN keys k JOIN valid_accounts a ON a.id=k.account_id
+    ),
+    valued AS (
+      SELECT h.date,h.account_id,h.qty,
+        (SELECT p.close_price FROM prices p WHERE p.security_id=h.security_id AND p.date<=h.date
+          AND p.date>=date(h.date,'-4 days') AND p.close_price>0 AND p.currency='EUR'
+          ORDER BY p.date DESC,p.created_at DESC,p.id DESC LIMIT 1) AS quote
+      FROM holdings h WHERE ABS(h.qty)>0.000001
+    ),
+    asset_totals AS (
+      SELECT date,account_id,SUM(qty*quote) AS value,
+        SUM(CASE WHEN quote IS NULL OR qty<0 THEN 1 ELSE 0 END) AS missing
+      FROM valued GROUP BY date,account_id
+    )
+    SELECT d.date,a.id,
+      COALESCE((SELECT SUM(c.delta) FROM cash_events c WHERE c.account_id=a.id AND c.date<=d.date),0)+COALESCE(v.value,0),
+      COALESCE((SELECT SUM(c.delta) FROM capital_events c WHERE c.account_id=a.id AND c.date<=d.date),0)
+    FROM dates d CROSS JOIN valid_accounts a LEFT JOIN asset_totals v ON v.date=d.date AND v.account_id=a.id
+    WHERE COALESCE(v.missing,0)=0
+    ORDER BY d.date,a.id
+    """
+LEGACY_FX_SQL = """SELECT DISTINCT t.account_id
+      FROM transactions t JOIN securities s ON s.id=t.security_id
+      WHERE t.account_id IS NOT NULL AND t.date<=?1
+        AND EXISTS(SELECT 1 FROM prices p WHERE p.security_id=s.id AND p.currency<>'EUR' AND p.date<=?1)
+        AND NOT EXISTS(SELECT 1 FROM prices p WHERE p.security_id=s.id AND p.source IN ('yahoo_fx','yahoo') AND p.currency='EUR' AND p.date<=?1)
+      GROUP BY t.account_id,t.security_id
+      HAVING SUM(CASE WHEN t.type='sell' THEN -COALESCE(t.quantity,0) WHEN t.type IN ('buy','opening_position') THEN COALESCE(t.quantity,0) ELSE 0 END)>0.000001"""
+
+def recovered_histories(db, accounts, recorded_home, recorded_accounts, today):
+    account_ids = {a["id"] for a in accounts}
+    included = {a["id"] for a in accounts if a["included"]}
+    rows_by_day = defaultdict(dict)
+    for d, account, value, capital in db.execute(HISTORY_SQL, (today,)):
+        if d and value is not None and capital is not None and math.isfinite(value) and math.isfinite(capital):
+            rows_by_day[d][account] = (value, capital)
+
+    @lru_cache(maxsize=None)
+    def unsafe(d):
+        return {r[0] for r in db.execute(LEGACY_FX_SQL, (d,))}
+
+    def aggregate_snapshots(scope):
+        if not scope:
+            return []
+        per_day = defaultdict(dict)
+        for a in scope:
+            for p in recorded_accounts.get(a, []):
+                per_day[p["date"]][a] = p["value"]
+        return [dict(date=d, value=sum(entries.values())) for d, entries in per_day.items()
+                if len(entries) == len(scope) and all(math.isfinite(v) for v in entries.values())]
+
+    def fill(scope, observed):
+        if not scope:
+            return []
+        latest = {p["date"]: p for p in observed if not (unsafe(p["date"]) & scope)}
+        for d, items in rows_by_day.items():
+            if d in latest or not scope.issubset(items):
+                continue
+            value = sum(items[a][0] for a in scope)
+            capital = sum(items[a][1] for a in scope)
+            if not (math.isfinite(value) and math.isfinite(capital)) or (abs(value) < 1e-6 and abs(capital) < 1e-6):
+                continue
+            latest[d] = dict(date=d, value=value, reconstructed=True)
+        return [latest[d] for d in sorted(latest)]
+
+    home = fill(included, recorded_home)
+    scopes = {a: fill({a}, recorded_accounts.get(a, [])) for a in account_ids}
+    scopes[""] = fill(account_ids, aggregate_snapshots(account_ids))
+    return home, scopes
+
 def extras(db, accounts, positions, history, as_of):
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assets = []
@@ -225,15 +352,10 @@ def extras(db, accounts, positions, history, as_of):
         for a, d, value in db.execute("SELECT account_id,date,total_value FROM account_snapshots ORDER BY date"):
             backs[a].append(dict(date=d, value=value))
     scopes = {a["id"] for a in accounts}
-    if all(a["included"] for a in accounts):
-        combined_history = history
-    else:
-        account_values = {a: {p["date"]: p["value"] for p in backs[a]} for a in scopes}
-        # Only aggregate dates where every account has an actual observation.
-        common = set.intersection(*(set(series) for series in account_values.values())) if account_values else set()
-        combined_history = [dict(date=d, value=sum(series[d] for series in account_values.values())) for d in sorted(common)]
-    performance = {"": ledger(scopes, positions, accounts, trades, combined_history, as_of, realized)}
-    performance.update({a["id"]: ledger({a["id"]}, positions, accounts, trades, backs[a["id"]], as_of, realized) for a in accounts})
+    home, per_scope = recovered_histories(db, accounts, history, backs, as_of[:10])
+    history[:] = home
+    performance = {"": ledger(scopes, positions, accounts, trades, per_scope[""], as_of, realized)}
+    performance.update({a["id"]: ledger({a["id"]}, positions, accounts, trades, per_scope[a["id"]], as_of, realized) for a in accounts})
     quote_symbols = {}
     if "price_update_status" in tables:
         for sec, symbol in db.execute("SELECT security_id,used_symbol FROM price_update_status WHERE provider LIKE 'yahoo%' AND length(used_symbol)>0"):
@@ -242,4 +364,4 @@ def extras(db, accounts, positions, history, as_of):
         if re.fullmatch(r"[A-Za-z0-9^_-]+\.[A-Za-z]{1,6}|\^?[A-Z0-9]{1,12}-EUR", ticker):
             quote_symbols.setdefault(sec, ticker)
     return dict(assets=assets, trades=list(reversed(trades)), closed=closed,
-                accountHistory={**backs, "": combined_history}, performance=performance, quoteSymbols=quote_symbols)
+                accountHistory=per_scope, performance=performance, quoteSymbols=quote_symbols)

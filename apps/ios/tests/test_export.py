@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from export_atlas import snapshot_from, encrypt
-from mobile_export import twr, day, classify, xirr
+from mobile_export import twr, day, classify, xirr, recovered_histories
 ROOT = Path(__file__).resolve().parents[3]
 SCHEMA = ROOT / "packages/db/migrations/001_initial_schema.sql"
 
@@ -82,6 +82,41 @@ class ExportTests(unittest.TestCase):
             self.assertEqual(p["extras"]["performance"]["b"]["value"],1022.5)
             self.assertEqual(p["extras"]["quoteSymbols"]["w"],"DEMO.PA")
             self.assertTrue(encrypt(p,"test-only-passphrase").startswith(b"ATLAS01"))
+    def test_history_recovery_mirrors_desktop(self):
+        with sqlite3.connect(":memory:") as db:
+            db.executescript(SCHEMA.read_text())
+            db.executescript("""
+            INSERT INTO accounts (id,name,type,cash_balance,include_in_net_worth) VALUES
+              ('a','PEA fictif','pea',900,1),('b','Livret fictif','livret_a',400,0);
+            INSERT INTO securities (id,name,ticker,asset_class) VALUES ('sec','Titre fictif','EX.PA','stock');
+            INSERT INTO positions (id,account_id,security_id,quantity,average_price,current_price)
+              VALUES ('p','a','sec',2,50,59);
+            INSERT INTO transactions (id,date,type,to_account_id,account_id,security_id,quantity,price,fees,amount) VALUES
+              ('deposit','2026-07-14','deposit','a',NULL,NULL,NULL,NULL,0,1000),
+              ('buy','2026-07-15','buy',NULL,'a','sec',2,50,0,100),
+              ('depositB','2026-07-14','deposit','b',NULL,NULL,NULL,NULL,0,400);
+            INSERT INTO prices(security_id,date,close_price,currency,source) VALUES
+              ('sec','2026-07-15',99,'USD','legacy'),('sec','2026-07-16',51,'EUR','yahoo'),
+              ('sec','2026-07-17',53,'EUR','yahoo');
+            """)
+            accounts = [dict(id="a",included=True),dict(id="b",included=False)]
+            # Keep authoritative measurements; replace potentially USD-mislabeled days only from safe inputs.
+            home, scoped = recovered_histories(db, accounts, [
+                dict(date="2026-07-15",value=1098),dict(date="2026-07-17",value=1010)
+            ], {"a":[dict(date="2026-07-17",value=1010)],"b":[dict(date="2026-07-17",value=400)]}, "2026-07-24")
+            by_date = {p["date"]: p for p in home}
+            self.assertNotIn("2026-07-15", by_date)
+            self.assertNotIn("2026-07-23", by_date)  # too late to reuse a locally recorded quote
+            self.assertEqual(by_date["2026-07-16"],dict(date="2026-07-16",value=1002,reconstructed=True))
+            self.assertEqual(by_date["2026-07-17"],dict(date="2026-07-17",value=1010))
+            all_days = {p["date"]: p for p in scoped[""]}
+            self.assertEqual(all_days["2026-07-16"]["value"],1402)
+            self.assertEqual(all_days["2026-07-17"]["value"],1410)
+            db.execute("UPDATE accounts SET cash_balance=920 WHERE id='a'")
+            _, scoped2 = recovered_histories(db, accounts, [], {}, "2026-07-24")
+            self.assertEqual(scoped2["a"],[])
+            self.assertEqual(scoped2[""],[])
+
     def test_twr(self):
         points=[dict(date="2026-10-01",value=100),dict(date="2026-10-02",value=220)]
         result,_=twr(points,[(day("2026-10-02"),100)])

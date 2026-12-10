@@ -331,26 +331,483 @@
       }
     ],
     "accountHistory": {
-      "b": [
+      "d": [
         {
           "date": "2026-09-12",
-          "value": 998.0
+          "value": 452.0
         },
         {
           "date": "2026-09-13",
-          "value": 1008.0
+          "value": 452.0
         },
         {
           "date": "2026-10-12",
-          "value": 1010.0
+          "value": 452.0
         },
         {
           "date": "2026-11-16",
-          "value": 1020.0
+          "value": 452.0
         },
         {
           "date": "2026-12-10",
-          "value": 1022.5
+          "value": 452.0
+        }
+      ],
+      "c": [
+        {
+          "date": "2026-09-10",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-09-11",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-09-12",
+          "value": 4500.0
+        },
+        {
+          "date": "2026-09-13",
+          "value": 4500.0
+        },
+        {
+          "date": "2026-09-14",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-09-15",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-09-16",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-09-17",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-09-18",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-09-19",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-09-20",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-09-21",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-09-22",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-09-23",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-09-24",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-09-25",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-09-26",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-09-27",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-09-28",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-09-29",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-09-30",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-10-01",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-10-02",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-10-03",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-10-04",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-10-05",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-10-06",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-10-07",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-10-08",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-10-09",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-10-10",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-10-11",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-10-12",
+          "value": 4500.0
+        },
+        {
+          "date": "2026-10-13",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-10-14",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-10-15",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-10-16",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-10-17",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-10-18",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-10-19",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-10-20",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-10-21",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-10-22",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-10-23",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-10-24",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-10-25",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-10-26",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-10-27",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-10-28",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-10-29",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-10-30",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-10-31",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-11-01",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-11-02",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-11-03",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-11-04",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-11-05",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-11-06",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-11-07",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-11-08",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-11-09",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-11-10",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-11-11",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-11-12",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-11-13",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-11-14",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-11-15",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-11-16",
+          "value": 4500.0
+        },
+        {
+          "date": "2026-11-17",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-11-18",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-11-19",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-11-20",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-11-21",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-11-22",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-11-23",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-11-24",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-11-25",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-11-26",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-11-27",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-11-28",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-11-29",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-11-30",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-12-01",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-12-02",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-12-03",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-12-04",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-12-05",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-12-06",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-12-07",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-12-08",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-12-09",
+          "value": 4500.0,
+          "reconstructed": true
+        },
+        {
+          "date": "2026-12-10",
+          "value": 4500.0
         }
       ],
       "a": [
@@ -375,48 +832,26 @@
           "value": 1200.0
         }
       ],
-      "c": [
+      "b": [
         {
           "date": "2026-09-12",
-          "value": 4500.0
+          "value": 998.0
         },
         {
           "date": "2026-09-13",
-          "value": 4500.0
+          "value": 1008.0
         },
         {
           "date": "2026-10-12",
-          "value": 4500.0
+          "value": 1010.0
         },
         {
           "date": "2026-11-16",
-          "value": 4500.0
+          "value": 1020.0
         },
         {
           "date": "2026-12-10",
-          "value": 4500.0
-        }
-      ],
-      "d": [
-        {
-          "date": "2026-09-12",
-          "value": 452.0
-        },
-        {
-          "date": "2026-09-13",
-          "value": 452.0
-        },
-        {
-          "date": "2026-10-12",
-          "value": 452.0
-        },
-        {
-          "date": "2026-11-16",
-          "value": 452.0
-        },
-        {
-          "date": "2026-12-10",
-          "value": 452.0
+          "value": 1022.5
         }
       ],
       "": [
@@ -488,23 +923,28 @@
         "gainsHistory": [
           {
             "date": "2026-09-12",
-            "value": -14.872521246458923
+            "value": -14.872521246458923,
+            "reconstructed": false
           },
           {
             "date": "2026-09-13",
-            "value": -14.164305949008499
+            "value": -14.164305949008499,
+            "reconstructed": false
           },
           {
             "date": "2026-10-12",
-            "value": -1.5297450424929178
+            "value": -1.5297450424929178,
+            "reconstructed": false
           },
           {
             "date": "2026-11-16",
-            "value": -0.39660056657223797
+            "value": -0.39660056657223797,
+            "reconstructed": false
           },
           {
             "date": "2026-12-10",
-            "value": 1.6218130311614731
+            "value": 1.6218130311614731,
+            "reconstructed": false
           }
         ]
       },
@@ -553,23 +993,28 @@
         "gainsHistory": [
           {
             "date": "2026-09-12",
-            "value": -1.7391304347826086
+            "value": -1.7391304347826086,
+            "reconstructed": false
           },
           {
             "date": "2026-09-13",
-            "value": -1.7391304347826086
+            "value": -1.7391304347826086,
+            "reconstructed": false
           },
           {
             "date": "2026-10-12",
-            "value": -1.7391304347826086
+            "value": -1.7391304347826086,
+            "reconstructed": false
           },
           {
             "date": "2026-11-16",
-            "value": -1.7391304347826086
+            "value": -1.7391304347826086,
+            "reconstructed": false
           },
           {
             "date": "2026-12-10",
-            "value": -1.7391304347826086
+            "value": -1.7391304347826086,
+            "reconstructed": false
           }
         ]
       },
@@ -618,23 +1063,28 @@
         "gainsHistory": [
           {
             "date": "2026-09-12",
-            "value": -94.54545454545455
+            "value": -94.54545454545455,
+            "reconstructed": false
           },
           {
             "date": "2026-09-13",
-            "value": -90.9090909090909
+            "value": -90.9090909090909,
+            "reconstructed": false
           },
           {
             "date": "2026-10-12",
-            "value": -10.0
+            "value": -10.0,
+            "reconstructed": false
           },
           {
             "date": "2026-11-16",
-            "value": -3.6363636363636362
+            "value": -3.6363636363636362,
+            "reconstructed": false
           },
           {
             "date": "2026-12-10",
-            "value": 9.090909090909092
+            "value": 9.090909090909092,
+            "reconstructed": false
           }
         ]
       },
@@ -654,6 +1104,16 @@
         "xirr": 0.0,
         "flowAdjustedHistory": [
           {
+            "date": "2026-09-10",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-11",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
             "date": "2026-09-12",
             "value": 0.0
           },
@@ -662,12 +1122,437 @@
             "value": 0.0
           },
           {
+            "date": "2026-09-14",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-15",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-16",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-17",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-18",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-19",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-20",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-21",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-22",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-23",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-24",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-25",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-26",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-27",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-28",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-29",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-30",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-01",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-02",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-03",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-04",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-05",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-06",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-07",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-08",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-09",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-10",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-11",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
             "date": "2026-10-12",
             "value": 0.0
           },
           {
+            "date": "2026-10-13",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-14",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-15",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-16",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-17",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-18",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-19",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-20",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-21",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-22",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-23",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-24",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-25",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-26",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-27",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-28",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-29",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-30",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-31",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-01",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-02",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-03",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-04",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-05",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-06",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-07",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-08",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-09",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-10",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-11",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-12",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-13",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-14",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-15",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
             "date": "2026-11-16",
             "value": 0.0
+          },
+          {
+            "date": "2026-11-17",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-18",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-19",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-20",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-21",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-22",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-23",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-24",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-25",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-26",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-27",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-28",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-29",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-30",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-12-01",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-12-02",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-12-03",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-12-04",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-12-05",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-12-06",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-12-07",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-12-08",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-12-09",
+            "value": 0.0,
+            "reconstructed": true
           },
           {
             "date": "2026-12-10",
@@ -682,24 +1567,464 @@
         ],
         "gainsHistory": [
           {
+            "date": "2026-09-10",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-11",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
             "date": "2026-09-12",
-            "value": 0.0
+            "value": 0.0,
+            "reconstructed": false
           },
           {
             "date": "2026-09-13",
-            "value": 0.0
+            "value": 0.0,
+            "reconstructed": false
+          },
+          {
+            "date": "2026-09-14",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-15",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-16",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-17",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-18",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-19",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-20",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-21",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-22",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-23",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-24",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-25",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-26",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-27",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-28",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-29",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-09-30",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-01",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-02",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-03",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-04",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-05",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-06",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-07",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-08",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-09",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-10",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-11",
+            "value": 0.0,
+            "reconstructed": true
           },
           {
             "date": "2026-10-12",
-            "value": 0.0
+            "value": 0.0,
+            "reconstructed": false
+          },
+          {
+            "date": "2026-10-13",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-14",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-15",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-16",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-17",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-18",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-19",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-20",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-21",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-22",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-23",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-24",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-25",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-26",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-27",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-28",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-29",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-30",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-10-31",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-01",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-02",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-03",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-04",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-05",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-06",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-07",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-08",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-09",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-10",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-11",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-12",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-13",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-14",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-15",
+            "value": 0.0,
+            "reconstructed": true
           },
           {
             "date": "2026-11-16",
-            "value": 0.0
+            "value": 0.0,
+            "reconstructed": false
+          },
+          {
+            "date": "2026-11-17",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-18",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-19",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-20",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-21",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-22",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-23",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-24",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-25",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-26",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-27",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-28",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-29",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-11-30",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-12-01",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-12-02",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-12-03",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-12-04",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-12-05",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-12-06",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-12-07",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-12-08",
+            "value": 0.0,
+            "reconstructed": true
+          },
+          {
+            "date": "2026-12-09",
+            "value": 0.0,
+            "reconstructed": true
           },
           {
             "date": "2026-12-10",
-            "value": 0.0
+            "value": 0.0,
+            "reconstructed": false
           }
         ]
       },
@@ -748,23 +2073,28 @@
         "gainsHistory": [
           {
             "date": "2026-09-12",
-            "value": -0.2
+            "value": -0.2,
+            "reconstructed": false
           },
           {
             "date": "2026-09-13",
-            "value": 0.8
+            "value": 0.8,
+            "reconstructed": false
           },
           {
             "date": "2026-10-12",
-            "value": 1.0
+            "value": 1.0,
+            "reconstructed": false
           },
           {
             "date": "2026-11-16",
-            "value": 2.0
+            "value": 2.0,
+            "reconstructed": false
           },
           {
             "date": "2026-12-10",
-            "value": 2.25
+            "value": 2.25,
+            "reconstructed": false
           }
         ]
       }

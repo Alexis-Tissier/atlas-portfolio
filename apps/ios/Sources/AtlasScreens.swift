@@ -50,6 +50,7 @@ private struct Metrics: View {
 private struct HistoryChart: View {
     private struct Observation: Identifiable {
         let date: Date, value: Double
+        let reconstructed: Bool
         var id: Date { date }
     }
 
@@ -62,7 +63,7 @@ private struct HistoryChart: View {
     private var observations: [Observation] {
         points.compactMap { p in
             guard p.value.isFinite, let date = AtlasChartMath.date(p.date) else { return nil }
-            return Observation(date: date, value: p.value)
+            return Observation(date: date, value: p.value, reconstructed: p.reconstructed == true)
         }.sorted { $0.date < $1.date }
     }
     var body: some View {
@@ -77,15 +78,23 @@ private struct HistoryChart: View {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(readout(chosen.value)).font(.system(.title3, design: .rounded, weight: .bold)).monospacedDigit()
                         Spacer(minLength: 4)
-                        Text(AtlasChartMath.label(chosen.date, wide: true)).font(.caption).foregroundStyle(.secondary)
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(AtlasChartMath.label(chosen.date, wide: true))
+                            if chosen.reconstructed { Text("Reconstitué") }
+                        }.font(.caption).foregroundStyle(.secondary)
                     }.accessibilityIdentifier("atlasChartValue")
                 }
                 if data.count > 1 {
                     Chart {
-                        ForEach(data) { p in
-                            LineMark(x: .value("Date", p.date), y: .value(title, p.value))
-                                .foregroundStyle(AtlasTheme.brand)
-                                .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                        ForEach(Array(data.indices.dropLast()), id: \.self) { i in
+                            let before = data[i]
+                            let after = data[i + 1]
+                            let gap = after.date.timeIntervalSince(before.date) > (percent ? 7 : 45) * 86400
+                            ForEach([before, after]) { p in
+                                LineMark(x: .value("Date", p.date), y: .value(title, p.value), series: .value("Intervalle", i))
+                                    .foregroundStyle(AtlasTheme.brand)
+                                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round, dash: gap ? [4, 4] : []))
+                            }
                         }
                         RuleMark(x: .value("Sélection", chosen.date))
                             .foregroundStyle(.secondary.opacity(0.52))

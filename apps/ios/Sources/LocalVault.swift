@@ -5,7 +5,12 @@ import SQLite3
 final class LocalVault {
     private let url: URL
     init() throws {
-        let dir = try FileManager.default.url(for:.applicationSupportDirectory, in:.userDomainMask, appropriateFor:nil, create:true).appendingPathComponent("Atlas",isDirectory:true)
+        #if DEBUG
+        let label = ProcessInfo.processInfo.arguments.contains("--atlas-vault-test") ? "Atlas-Vault-Integration-Test" : "Atlas"
+        #else
+        let label = "Atlas"
+        #endif
+        let dir = try FileManager.default.url(for:.applicationSupportDirectory, in:.userDomainMask, appropriateFor:nil, create:true).appendingPathComponent(label,isDirectory:true)
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true,attributes:[.protectionKey:FileProtectionType.complete])
         var protectedDir = dir
         var values = URLResourceValues()

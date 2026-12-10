@@ -1,4 +1,4 @@
-# Atlas iPhone · version de travail 0.0.4
+# Atlas iPhone · version de travail 0.0.5
 
 Application native SwiftUI pour iOS 17 et ultérieur. Les cinq onglets sont Accueil,
 Positions, Transactions, Performance et Budget. Le bouton de synchronisation se
@@ -27,8 +27,11 @@ uniquement le fichier chiffré dans iCloud Drive ou Fichiers. Dans Atlas,
 ouvrir **Accueil → bouton de synchronisation → Importer depuis Fichiers**.
 
 Les fichiers personnels SQLite, CSV et ATLASENC ne doivent pas être publiés.
-La phrase n’est enregistrée ni dans la copie ni dans l’application. Les montants
-réels sont remasqués par verrouillage quand l’application passe en arrière-plan.
+La phrase n’est enregistrée ni dans la copie ni sur disque. Un écran de
+confidentialité masque les montants dans le sélecteur d’apps ; en revenant dans
+la même session iOS, Atlas reprend la copie ouverte. Après un redémarrage de
+l’app ou un verrouillage manuel, Atlas propose de déverrouiller la copie locale
+au lieu de charger la démo.
 La cotation publique n’est chargée que sur demande depuis une fiche de titre ;
 seul le symbole public est envoyé au fournisseur, sans position ni compte.
 
@@ -39,8 +42,10 @@ seul le symbole public est envoyé au fournisseur, sans position ni compte.
   calculer le coût, fiche titre et bougies lorsque la cotation est disponible.
 - Transactions : journal, filtres et fiche d’une opération, **sans saisie**.
 - Performance : mesures et graphiques par compte, plus-values et flux.
-  Les calculs mobiles exploitent les observations réellement exportées.
-  Ils ne reconstituent pas les jours ou cotations manquants de Windows.
+  Le nouvel export comble les trous avec la même reconstitution que le PC,
+  à partir des prix en euros et des transactions réconciliées déjà dans la base.
+  Les jours impossibles à valoriser ne sont pas inventés.
+  Il faut refaire l’export PC pour enrichir une copie déjà importée.
 - Budget : dépenses, revenus, bilan avant/après investissements, catégories, journal.
   L’import de relevés et la modification des catégories restent sur le PC.
 - Lecture seule. Pas d’écriture dans Windows depuis l’iPhone.

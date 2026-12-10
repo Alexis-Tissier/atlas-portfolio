@@ -30,6 +30,7 @@ struct AtlasRoot: View {
     @State private var password = ""
     @State private var error = ""
     @State private var hasLocal = false
+    @State private var vaultReady = false
     @State private var isLocalUnlock = false
     @State private var selected: AtlasTab = .home
     @State private var resetting = false
@@ -74,11 +75,19 @@ struct AtlasRoot: View {
                 .tabItem { Label(AtlasTab.budget.name, systemImage: AtlasTab.budget.icon) }.tag(AtlasTab.budget)
         }
         .background { AtlasBackground() }
+        .overlay {
+            if !vaultReady {
+                ZStack { AtlasBackground(); ProgressView() }.ignoresSafeArea()
+            } else if demo && hasLocal {
+                lockedView
+            }
+        }
+        .overlay { if phase != .active && hasLocal { privateCover } }
         .sheet(isPresented: $showSync) {
             NavigationStack { syncForm.toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fermer") { showSync = false } } } }
+                .overlay { if phase == .background && hasLocal { privateCover } }
         }
-        .onAppear { hasLocal = ((try? LocalVault().read()) ?? nil) != nil }
-        .onChange(of: phase) { _, next in if next == .background { lock() } }
+        .onAppear { loadVaultStatus() }
         .task(id: phase) {
             guard phase == .active else { return }
             followSource = await AtlasFileSync.shared.source()
@@ -92,22 +101,66 @@ struct AtlasRoot: View {
         }
     }
 
+    private var privateCover: some View {
+        ZStack {
+            AtlasBackground()
+            VStack(spacing: 10) {
+                Image(systemName: "lock.shield.fill").font(.system(size: 28, weight: .semibold)).foregroundStyle(AtlasTheme.brand)
+                Text("Atlas").font(.system(.title2, design: .rounded, weight: .bold))
+            }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity).ignoresSafeArea()
+    }
+
+    private var lockedView: some View {
+        ZStack {
+            AtlasBackground()
+            VStack(spacing: 14) {
+                AtlasGlyph(icon: "lock.fill", size: 59)
+                Text("Copie verrouillée").font(.system(.title2, design: .rounded, weight: .bold))
+                    .accessibilityIdentifier("atlasVaultLocked")
+                Text("Tes données sont conservées sur cet iPhone. Pas besoin de réimporter le fichier.")
+                    .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Button("Déverrouiller la dernière copie") {
+                    openSavedCopy()
+                    showSync = true
+                }.buttonStyle(.borderedProminent).accessibilityIdentifier("atlasUnlockSaved")
+                Button("Gérer la synchronisation") { showSync = true }.font(.footnote.weight(.semibold))
+            }.padding(24).frame(maxWidth: 350).modifier(AtlasSurface())
+        }.frame(maxWidth: .infinity, maxHeight: .infinity).ignoresSafeArea()
+    }
+
+    private func loadVaultStatus() {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--atlas-vault-test"),
+           let fixture = Bundle.main.url(forResource: "AtlasUITest", withExtension: "atlasenc"),
+           let data = try? Data(contentsOf: fixture) {
+            try? LocalVault().write(data)
+        }
+        #endif
+        hasLocal = ((try? LocalVault().read()) ?? nil) != nil
+        vaultReady = true
+    }
+
+    private func openSavedCopy() {
+        do { pending = try LocalVault().read(); importedSource = nil; isLocalUnlock = true; error = "" }
+        catch { self.error = error.localizedDescription }
+    }
+
     private var syncForm: some View {
         Form {
             Section("Copie locale") {
-                LabeledContent("Mode", value: demo ? "Démonstration" : "Copie locale")
+                LabeledContent("Mode", value: demo ? (hasLocal ? "Copie locale verrouillée" : "Démonstration") : "Copie locale")
                 if !demo { LabeledContent("Export", value: String(snapshot.created.prefix(10))) }
                 if !demo && snapshot.extras == nil { Text("Ancien export : refais une copie pour récupérer le journal, les biens et les performances détaillées.").font(.footnote) }
                 Button("Importer depuis Fichiers / iCloud Drive") { importingFolder = false; importing = true }.accessibilityIdentifier("atlasFileImport")
                 if hasLocal {
                     Button("Déverrouiller la dernière copie") {
-                        do { pending = try LocalVault().read(); importedSource = nil; isLocalUnlock = true; error = "" }
-                        catch { self.error = error.localizedDescription }
+                        openSavedCopy()
                     }
                 }
                 if pending != nil {
-                    SecureField("Phrase secrète", text: $password).textContentType(.password)
-                    Button("Déchiffrer et ouvrir") { unlock() }.disabled(password.isEmpty)
+                    SecureField("Phrase secrète", text: $password).textContentType(.password).accessibilityIdentifier("atlasVaultPassword")
+                    Button("Déchiffrer et ouvrir") { unlock() }.disabled(password.isEmpty).accessibilityIdentifier("atlasVaultConfirm")
                     Button("Annuler", role: .cancel) { pending = nil; importedSource = nil; password = ""; error = "" }
                 }
                 if !error.isEmpty { Text(error).font(.footnote).foregroundStyle(.red) }

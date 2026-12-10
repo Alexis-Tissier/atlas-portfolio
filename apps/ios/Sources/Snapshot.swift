@@ -27,6 +27,7 @@ struct AtlasPosition: Codable, Identifiable {
 struct AtlasPoint: Codable, Identifiable {
     let date: String
     let value: Double
+    var reconstructed: Bool? = nil
     var id: String { date }
 }
 struct AtlasMovement: Codable, Identifiable {

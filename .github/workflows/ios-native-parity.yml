@@ -35,11 +35,13 @@ jobs:
           xcodebuild -project AtlasMobile.xcodeproj -scheme AtlasMobile -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/atlas-device" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/atlas-preview/device.txt" 2>&1 || { tail -120 "$RUNNER_TEMP/atlas-preview/device.txt"; exit 1; }
           mkdir -p "$RUNNER_TEMP/payload/Payload"
           cp -R "$RUNNER_TEMP/atlas-device/Build/Products/Release-iphoneos/AtlasMobile.app" "$RUNNER_TEMP/payload/Payload/"
-          (cd "$RUNNER_TEMP/payload"; zip -qr "$RUNNER_TEMP/ios-package/Atlas-iOS-0.0.4.ipa" Payload)
+          (cd "$RUNNER_TEMP/payload"; zip -qr "$RUNNER_TEMP/ios-package/Atlas-iOS-0.0.5.ipa" Payload)
           cp export_atlas.py mobile_export.py "$RUNNER_TEMP/ios-package"
       - name: Verify native navigation and visual smoke
         working-directory: apps/ios
         run: |
+          cp "$RUNNER_TEMP/Atlas-V2.atlasenc" Sources/AtlasUITest.atlasenc
+          xcodegen generate
           DEVICE="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; models=[x for k in sorted(d,reverse=True) for x in d[k] if x["name"].startswith("iPhone")]; pref=next((x for x in models if x["name"] in ("iPhone 17","iPhone 16")),models[0]); print(pref["udid"])')"
           xcrun simctl boot "$DEVICE" || true
           xcrun simctl bootstatus "$DEVICE" -b
@@ -60,6 +62,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: Atlas-iOS-0.0.4-test
+          name: Atlas-iOS-0.0.5-test
           path: ${{ runner.temp }}/ios-package
           retention-days: 14

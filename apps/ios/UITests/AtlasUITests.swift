@@ -14,6 +14,28 @@ final class AtlasUITests: XCTestCase {
         cancel.tap()
         XCTAssertTrue(input.waitForExistence(timeout: 10))
     }
+    func testUnlockedCopySurvivesGoingHomeButNotAppRelaunch() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments += ["--atlas-vault-test", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["atlasVaultLocked"].waitForExistence(timeout: 12))
+        app.buttons["atlasUnlockSaved"].tap()
+        let field = app.secureTextFields["atlasVaultPassword"]
+        XCTAssertTrue(field.waitForExistence(timeout: 12))
+        field.tap()
+        field.typeText("atlas-test-fixture")
+        app.buttons["atlasVaultConfirm"].tap()
+        XCTAssertTrue(app.staticTexts["Copie locale"].waitForExistence(timeout: 12))
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(app.staticTexts["Copie locale"].waitForExistence(timeout: 12))
+        XCTAssertFalse(app.staticTexts["atlasVaultLocked"].exists)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["atlasVaultLocked"].waitForExistence(timeout: 12))
+    }
+
     func testCoreScreens() {
         continueAfterFailure = false
         let app = XCUIApplication()
