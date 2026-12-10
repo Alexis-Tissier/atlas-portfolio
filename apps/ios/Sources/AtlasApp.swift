@@ -21,31 +21,28 @@ struct AtlasRoot: View {
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        ZStack {
-            AtlasBackground()
-            surfaced(.home) {
+        TabView(selection: $selected) {
+            NavigationStack {
                 AtlasHome(snapshot: snapshot, demo: demo, hidden: hidden,
                           togglePrivacy: { hidden.toggle() }, onSync: { showSync = true })
             }
-            surfaced(.positions) { AtlasPositions(snapshot: snapshot, demo: demo, hidden: hidden) }
-            surfaced(.transactions) { AtlasTrades(snapshot: snapshot, hidden: hidden) }
-            surfaced(.performance) { AtlasPerformance(snapshot: snapshot, hidden: hidden) }
-            surfaced(.budget) { AtlasBudget(snapshot: snapshot, hidden: hidden) }
+            .tabItem { Label(AtlasTab.home.name, systemImage: AtlasTab.home.icon) }.tag(AtlasTab.home)
+            NavigationStack { AtlasPositions(snapshot: snapshot, demo: demo, hidden: hidden) }
+                .tabItem { Label(AtlasTab.positions.name, systemImage: AtlasTab.positions.icon) }.tag(AtlasTab.positions)
+            NavigationStack { AtlasTrades(snapshot: snapshot, hidden: hidden) }
+                .tabItem { Label(AtlasTab.transactions.name, systemImage: AtlasTab.transactions.icon) }.tag(AtlasTab.transactions)
+            NavigationStack { AtlasPerformance(snapshot: snapshot, hidden: hidden) }
+                .tabItem { Label(AtlasTab.performance.name, systemImage: AtlasTab.performance.icon) }.tag(AtlasTab.performance)
+            NavigationStack { AtlasBudget(snapshot: snapshot, hidden: hidden) }
+                .tabItem { Label(AtlasTab.budget.name, systemImage: AtlasTab.budget.icon) }.tag(AtlasTab.budget)
         }
+        .background { AtlasBackground() }
         .safeAreaInset(edge: .bottom, spacing: 1) { AtlasDock(selected: $selected) }
         .sheet(isPresented: $showSync) {
             NavigationStack { syncForm.toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fermer") { showSync = false } } } }
         }
         .onAppear { hasLocal = ((try? LocalVault().read()) ?? nil) != nil }
         .onChange(of: phase) { _, next in if next == .background { lock() } }
-    }
-
-    private func surfaced<Content: View>(_ tab: AtlasTab, @ViewBuilder content: () -> Content) -> some View {
-        NavigationStack { content() }
-            .opacity(selected == tab ? 1 : 0)
-            .allowsHitTesting(selected == tab)
-            .accessibilityHidden(selected != tab)
-            .zIndex(selected == tab ? 1 : 0)
     }
 
     private var syncForm: some View {

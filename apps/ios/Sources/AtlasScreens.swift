@@ -213,6 +213,7 @@ struct AtlasHome: View {
         }
         .background { AtlasBackground() }
         .toolbar(.hidden, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
     }
 
     private func sectionTitle(_ title: String, detail: String?) -> some View {
@@ -309,12 +310,12 @@ struct AtlasHome: View {
         return VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 7) {
                 AtlasGlyph(icon: style.0, tint: style.1, size: 31)
-                Text(account.name).font(.subheadline.weight(.semibold)).lineLimit(2)
+                Text(account.name).font(.subheadline.weight(.semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
             Text(fmt.money(total)).font(.system(.title3, design: .rounded, weight: .bold)).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.56)
-            if !account.included { Text("Hors patrimoine").font(.caption2).foregroundStyle(.secondary) }
+            Text(account.included ? "Dans le patrimoine" : "Hors patrimoine").font(.caption2).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, minHeight: 65, alignment: .leading)
         .padding(12)

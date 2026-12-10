@@ -123,7 +123,9 @@ struct AtlasDock: View {
             }
         }
         .padding(5)
-        .modifier(AtlasGlass(circle: false))
+        .background {
+            Color.clear.modifier(AtlasGlass(circle: false)).allowsHitTesting(false)
+        }
         .frame(maxWidth: 500)
         .padding(.horizontal, 15)
         .padding(.top, 5)
@@ -141,10 +143,12 @@ struct AtlasRoundAction: View {
             Image(systemName: symbol)
                 .font(.system(size: 18, weight: .semibold))
                 .frame(width: 46, height: 46)
+                .background {
+                    Color.clear.modifier(AtlasGlass(circle: true)).allowsHitTesting(false)
+                }
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .modifier(AtlasGlass(circle: true, interactive: true))
         .accessibilityLabel(label)
         .accessibilityIdentifier(identifier)
     }
@@ -196,5 +200,6 @@ extension View {
             .scrollContentBackground(.hidden)
             .background { AtlasBackground() }
             .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbar(.hidden, for: .tabBar)
     }
 }
