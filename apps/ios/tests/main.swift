@@ -15,4 +15,13 @@ if CommandLine.arguments.count > 2 {
     precondition(v2.extras?.performance["b"]?.realized == 36 && v2.extras?.accountHistory[""]?.count == 5)
     precondition(v2.movements.first(where: { $0.merchant == "Livret A" })?.nature == "Transfert")
 }
-print("Cross-platform AES-GCM / PBKDF2 verification passed")
+let localMidnight = ISO8601DateFormatter().date(from: "2026-09-10T23:10:00Z")!
+precondition(AtlasChartMath.day(localMidnight, zone: AtlasChartMath.paris) == "2026-09-11")
+precondition(AtlasChartMath.day(localMidnight) == "2026-09-10")
+precondition(AtlasChartMath.ticks(0) == [])
+precondition(AtlasChartMath.ticks(1) == [0])
+precondition(AtlasChartMath.ticks(134) == [0, 44, 89, 133])
+precondition(AtlasChartMath.candleBounds(low: 53.1, high: 63.0).contains(57.03))
+precondition(AtlasChartMath.isComplete(open: 57, high: 61, low: 55, close: 58))
+precondition(!AtlasChartMath.isComplete(open: 57, high: 56, low: 55, close: 58))
+print("Encrypted interoperability and chart precision checks passed")

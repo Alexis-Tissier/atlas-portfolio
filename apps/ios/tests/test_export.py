@@ -21,7 +21,7 @@ def fixture(db):
     INSERT INTO transactions(id,date,type,to_account_id,account_id,security_id,quantity,price,fees,amount) VALUES
         ('t1','2026-09-10','deposit','b',NULL,NULL,NULL,NULL,0,1000),
         ('t2','2026-09-11','buy',NULL,'b','w',12,50,1.5,601.5),
-        ('t3','2026-09-12','buy',NULL,'b','x',4,50,2,202),
+        ('t3','2026-09-14','buy',NULL,'b','x',4,50,2,202),
         ('t4','2026-11-16','sell',NULL,'b','x',4,60,2,238),
         ('t5','2026-11-17','dividend',NULL,'b','w',NULL,NULL,0,4);
     INSERT INTO transactions(id,date,type,account_id,security_id,quantity,price,fees,amount) VALUES

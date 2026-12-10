@@ -2,7 +2,12 @@
 
 Application native SwiftUI pour iOS 17 et ultérieur. Les cinq onglets sont Accueil,
 Positions, Transactions, Performance et Budget. Le bouton de synchronisation se
-trouve en haut de l’Accueil.
+trouve en haut de l’Accueil. La barre flottante et les actions d’accueil utilisent
+Liquid Glass sur iOS 26 et un matériau de remplacement sur iOS plus ancien.
+Dans Performance, glisser directement sur une courbe affiche la date et la valeur
+enregistrées. Dans une fiche, les achats et ventes sont repérés sur leur séance.
+Le prix d’exécution en EUR est affiché séparément du prix de marché ; le PRU n’est
+tracé que sur les graphes en EUR et dans la plage affichée.
 
 ## Copie de Windows
 

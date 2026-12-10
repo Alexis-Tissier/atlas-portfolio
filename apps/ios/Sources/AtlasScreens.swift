@@ -48,24 +48,104 @@ private struct Metrics: View {
     }
 }
 private struct HistoryChart: View {
+    private struct Observation: Identifiable {
+        let date: Date, value: Double
+        var id: Date { date }
+    }
+
     let points: [AtlasPoint]
+    var title = "Valorisation"
     var percent = false
+    @State private var dateUnderFinger: Date?
+    @State private var pinned: Date?
+
+    private var observations: [Observation] {
+        points.compactMap { p in
+            guard p.value.isFinite, let date = AtlasChartMath.date(p.date) else { return nil }
+            return Observation(date: date, value: p.value)
+        }.sorted { $0.date < $1.date }
+    }
     var body: some View {
-        if points.count > 1 {
-            Chart(points) { p in
-                LineMark(x: .value("Date", p.date), y: .value(percent ? "Rendement (%)" : "Valorisation (€)", p.value))
-                    .foregroundStyle(Color.accentColor)
-            }.chartXAxis(.hidden).chartYScale(domain: .automatic(includesZero: false))
-                .frame(height: 145)
-                .accessibilityLabel(percent ? "Historique du rendement" : "Historique des valorisations")
-            HStack {
-                Text(points.first?.date ?? "")
-                Spacer()
-                Text(points.last?.date ?? "")
-            }.font(.caption2).foregroundStyle(.secondary)
-        } else {
-            Text("Historique insuffisant").font(.footnote).foregroundStyle(.secondary)
+        let data = observations
+        let chosen = (dateUnderFinger ?? pinned).flatMap { day in
+            data.min { abs($0.date.timeIntervalSince(day)) < abs($1.date.timeIntervalSince(day)) }
+        } ?? data.last
+        VStack(alignment: .leading, spacing: 9) {
+            if let chosen {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.subheadline.weight(.semibold))
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(readout(chosen.value)).font(.system(.title3, design: .rounded, weight: .bold)).monospacedDigit()
+                        Spacer(minLength: 4)
+                        Text(AtlasChartMath.label(chosen.date, wide: true)).font(.caption).foregroundStyle(.secondary)
+                    }.accessibilityIdentifier("atlasChartValue")
+                }
+                if data.count > 1 {
+                    Chart {
+                        ForEach(data) { p in
+                            LineMark(x: .value("Date", p.date), y: .value(title, p.value))
+                                .foregroundStyle(AtlasTheme.brand)
+                                .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                        }
+                        RuleMark(x: .value("Sélection", chosen.date))
+                            .foregroundStyle(.secondary.opacity(0.52))
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                        PointMark(x: .value("Date sélectionnée", chosen.date), y: .value(title, chosen.value))
+                            .foregroundStyle(AtlasTheme.brand).symbolSize(43)
+                    }
+                    .chartYAxis {
+                        AxisMarks(position: .trailing, values: .automatic(desiredCount: 4)) { value in
+                            AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5)).foregroundStyle(.secondary.opacity(0.20))
+                            if let n = value.as(Double.self) {
+                                AxisValueLabel { Text(axis(n)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary) }
+                            }
+                        }
+                    }
+                    .chartXAxis {
+                        AxisMarks(values: .automatic(desiredCount: 4)) { value in
+                            if let date = value.as(Date.self) {
+                                AxisValueLabel { Text(AtlasChartMath.label(date)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary) }
+                            }
+                        }
+                    }
+                    .chartYScale(domain: .automatic(includesZero: false))
+                    .chartXSelection(value: $dateUnderFinger)
+                    .frame(height: 154)
+                    .accessibilityLabel(title + " : valeurs aux dates enregistrées")
+                    .accessibilityAdjustableAction { direction in
+                        guard let idx = data.firstIndex(where: { $0.date == chosen.date }) else { return }
+                        switch direction {
+                        case .increment: pinned = data[min(idx + 1, data.count - 1)].date
+                        case .decrement: pinned = data[max(idx - 1, 0)].date
+                        @unknown default: break
+                        }
+                    }
+                    Text("Glisse sur le graphique pour lire un point.").font(.caption2).foregroundStyle(.secondary)
+                } else {
+                    Text("Une seule valorisation enregistrée.").font(.caption).foregroundStyle(.secondary)
+                }
+            } else {
+                Text(title).font(.subheadline.weight(.semibold))
+                Text("Historique insuffisant").font(.footnote).foregroundStyle(.secondary)
+            }
+        }.padding(.vertical, 7)
+        .onChange(of: dateUnderFinger) { _, value in
+            if let value { pinned = value }
+        }.onChange(of: points.map(\.id)) { _, _ in
+            dateUnderFinger = nil
+            pinned = nil
         }
+    }
+
+    private func readout(_ value: Double) -> String {
+        if percent {
+            return (value / 100).formatted(.percent.precision(.fractionLength(2)).locale(AtlasChartMath.fr))
+        }
+        return value.formatted(.currency(code: "EUR").precision(.fractionLength(2)).locale(AtlasChartMath.fr))
+    }
+    private func axis(_ value: Double) -> String {
+        if percent { return (value / 100).formatted(.percent.precision(.fractionLength(0...1)).locale(AtlasChartMath.fr)) }
+        return value.formatted(.number.precision(.fractionLength(0...2)).locale(AtlasChartMath.fr)) + " €"
     }
 }
 
@@ -374,8 +454,8 @@ struct AtlasPerformance: View {
                         Text("Tout").tag(0); Text("1 mois").tag(1); Text("6 mois").tag(6); Text("1 an").tag(12)
                     }.pickerStyle(.segmented)
                     if !hidden {
-                        HistoryChart(points: trimmed(snapshot.extras?.accountHistory[account] ?? []))
-                        if l.flowAdjustedHistory.count > 1 { HistoryChart(points: trimmed(l.flowAdjustedHistory), percent: true) }
+                        HistoryChart(points: trimmed(snapshot.extras?.accountHistory[account] ?? []), title: "Valeur du portefeuille")
+                        if l.flowAdjustedHistory.count > 1 { HistoryChart(points: trimmed(l.flowAdjustedHistory), title: "Rendement TWR estimé", percent: true) }
                     }
                 }
                 Section("Origine des gains") {
@@ -397,10 +477,10 @@ struct AtlasPerformance: View {
                 }
                 if !hidden {
                     Section("Gain sur apports nets") {
-                        HistoryChart(points: trimmed(l.gainsHistory ?? []), percent: true)
+                        HistoryChart(points: trimmed(l.gainsHistory ?? []), title: "Gain sur apports", percent: true)
                     }
                     Section("Cumul des apports nets") {
-                        HistoryChart(points: trimmed(l.contributionsHistory ?? []))
+                        HistoryChart(points: trimmed(l.contributionsHistory ?? []), title: "Apports nets cumulés")
                     }
                 }
                 if account.isEmpty {

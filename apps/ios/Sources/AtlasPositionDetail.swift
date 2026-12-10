@@ -15,7 +15,7 @@ private struct QuoteResponse: Decodable {
         let indicators: Indicators
         let meta: Meta?
     }
-    struct Meta: Decodable { let currency: String? }
+    struct Meta: Decodable { let currency: String?; let exchangeTimezoneName: String? }
     struct Indicators: Decodable { let quote: [Quote] }
     struct Quote: Decodable { let open, high, low, close: [Double?] }
 }
@@ -30,20 +30,29 @@ struct AtlasPositionDetail: View {
     @State private var period = "6mo"
     @State private var candles: [Candle] = []
     @State private var chartCurrency: String?
-    @State private var chosenDate: Date?
+    @State private var selection: Int?
+    @State private var pinnedIndex: Int?
+    @State private var exchangeZone = AtlasChartMath.utc
     @State private var loading = false
     @State private var didRequest = false
     @State private var loadError = false
     @State private var request = UUID()
     private var fmt: AtlasFormat { .init(hidden: hidden) }
     private var symbol: String? { security.flatMap { snapshot.extras?.quoteSymbols[$0] } }
-    private var selected: Candle? {
-        guard let chosenDate else { return candles.last }
-        return candles.min { abs($0.date.timeIntervalSince(chosenDate)) < abs($1.date.timeIntervalSince(chosenDate)) }
+    private var activeIndex: Int? {
+        guard !candles.isEmpty else { return nil }
+        return max(0, min(candles.count - 1, selection ?? pinnedIndex ?? candles.count - 1))
     }
+
+    private var selected: Candle? { activeIndex.map { candles[$0] } }
     private var operations: [AtlasTrade] { (snapshot.extras?.trades ?? []).filter {
-        $0.account == account && ($0.security == security || (security == nil && $0.ticker == ticker)) && ["buy", "sell", "opening_position", "dividend"].contains($0.type)
+        let order = $0
+        let sameTitle = security.map { $0 == order.security } ?? (order.ticker == ticker)
+        return $0.account == account && sameTitle && ["buy", "sell", "opening_position", "dividend"].contains($0.type)
     } }
+    private var ordersByDate: [String: [AtlasTrade]] {
+        Dictionary(grouping: operations.filter { $0.type == "buy" || $0.type == "sell" }, by: { String($0.date.prefix(10)) })
+    }
     var body: some View {
         List {
             Section("Position") {
@@ -101,40 +110,158 @@ struct AtlasPositionDetail: View {
         }
     }
     private var chart: some View {
-        VStack {
-            Chart {
-                ForEach(candles) { c in
-                    RuleMark(x: .value("Date", c.date), yStart: .value("Bas", c.low), yEnd: .value("Haut", c.high)).foregroundStyle(c.tone)
-                    BarMark(x: .value("Date", c.date), yStart: .value("Corps bas", min(c.open, c.close)), yEnd: .value("Corps haut", max(c.open, c.close)), width: .ratio(0.65)).foregroundStyle(c.tone)
-                }
-                if let selected { RuleMark(x: .value("Sélection", selected.date)).foregroundStyle(.secondary.opacity(0.52)) }
-            }.chartYScale(domain: .automatic(includesZero: false))
-                .chartXSelection(value: $chosenDate)
-                .frame(height: 210)
-                .accessibilityLabel("Historique du cours en bougies")
+        let orders = ordersByDate
+        let minPrice = candles.map(\.low).min() ?? 1
+        let maxPrice = candles.map(\.high).max() ?? minPrice
+        let domain = AtlasChartMath.candleBounds(low: minPrice, high: maxPrice)
+        let margin = (domain.upperBound - domain.lowerBound) * 0.045
+        let basis = open?.average ?? 0
+        let showBasis = chartCurrency == "EUR" && basis > 0 && domain.contains(basis)
+        let rows = Array(candles.enumerated())
+        let visibleTrades = rows.contains { orders[AtlasChartMath.day($0.element.date, zone: exchangeZone)] != nil }
+        return VStack(alignment: .leading, spacing: 10) {
             if let c = selected {
-                Text(c.date.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(.secondary)
-                let currency = chartCurrency ?? "EUR"
-                Text("O \(fmt.money(c.open, currency))  H \(fmt.money(c.high, currency))  B \(fmt.money(c.low, currency))  C \(fmt.money(c.close, currency))")
-                    .font(.caption.monospacedDigit()).multilineTextAlignment(.center)
+                candleReadout(c)
+            }
+            Chart {
+                if showBasis {
+                    RuleMark(y: .value("PRU", basis))
+                        .foregroundStyle(AtlasTheme.brand.opacity(0.7))
+                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                }
+                if let activeIndex {
+                    RuleMark(x: .value("Séance sélectionnée", activeIndex)).foregroundStyle(.secondary.opacity(0.63))
+                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                }
+                ForEach(rows, id: \.offset) { i, c in
+                    RuleMark(x: .value("Séance", i), yStart: .value("Bas", c.low), yEnd: .value("Haut", c.high))
+                        .foregroundStyle(c.tone).lineStyle(StrokeStyle(lineWidth: 1))
+                    BarMark(x: .value("Séance", i),
+                            yStart: .value("Corps bas", min(c.open, c.close)),
+                            yEnd: .value("Corps haut", max(c.open, c.close)),
+                            width: .ratio(0.70))
+                        .foregroundStyle(c.tone)
+                    if let dayOrders = orders[AtlasChartMath.day(c.date, zone: exchangeZone)] {
+                        if dayOrders.contains(where: { $0.type == "buy" }) {
+                            PointMark(x: .value("Séance", i), y: .value("Repère achat", c.low - margin))
+                                .foregroundStyle(Color.blue).symbol(.circle).symbolSize(43)
+                                .accessibilityLabel("Achat le " + AtlasChartMath.label(c.date, wide: true, zone: exchangeZone))
+                        }
+                        if dayOrders.contains(where: { $0.type == "sell" }) {
+                            PointMark(x: .value("Séance", i), y: .value("Repère vente", c.high + margin))
+                                .foregroundStyle(Color.orange).symbol(.diamond).symbolSize(50)
+                                .accessibilityLabel("Vente le " + AtlasChartMath.label(c.date, wide: true, zone: exchangeZone))
+                        }
+                    }
+                }
+            }
+            .chartXScale(domain: -1...max(1, candles.count))
+            .chartYScale(domain: domain)
+            .chartXAxis {
+                AxisMarks(values: AtlasChartMath.ticks(candles.count)) { axisValue in
+                    if let i = axisValue.as(Int.self), candles.indices.contains(i) {
+                        AxisValueLabel { Text(AtlasChartMath.label(candles[i].date, zone: exchangeZone)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary) }
+                    }
+                }
+            }
+            .chartYAxis {
+                AxisMarks(position: .trailing, values: .automatic(desiredCount: 5)) { value in
+                    AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5)).foregroundStyle(.secondary.opacity(0.22))
+                    if let number = value.as(Double.self) {
+                        AxisValueLabel { Text(number.formatted(.number.precision(.fractionLength(0...2)).locale(AtlasChartMath.fr))).font(.caption2.monospacedDigit()).foregroundStyle(.secondary) }
+                    }
+                }
+            }
+            .chartXSelection(value: $selection)
+            .frame(height: 217)
+            .accessibilityLabel("Historique du cours en bougies")
+            .accessibilityAdjustableAction { direction in
+                guard let i = activeIndex else { return }
+                switch direction {
+                case .increment: pinnedIndex = min(i + 1, candles.count - 1)
+                case .decrement: pinnedIndex = max(i - 1, 0)
+                @unknown default: break
+                }
+            }
+            if visibleTrades || showBasis {
+                HStack(spacing: 12) {
+                    if visibleTrades {
+                        Label("Achats", systemImage: "circle.fill").foregroundStyle(Color.blue).accessibilityIdentifier("atlasBuyLegend")
+                        Label("Ventes", systemImage: "diamond.fill").foregroundStyle(Color.orange).accessibilityIdentifier("atlasSellLegend")
+                    }
+                    if showBasis {
+                        Label("PRU " + fmt.money(basis), systemImage: "line.horizontal.3.decrease").foregroundStyle(AtlasTheme.brand)
+                    }
+                }.font(.caption2.weight(.medium))
+            }
+            if let c = selected, let trades = orders[AtlasChartMath.day(c.date, zone: exchangeZone)], !trades.isEmpty {
+                ForEach(trades) { order in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(order.kind).font(.caption.weight(.semibold))
+                        Text(executionText(order)).font(.caption2).foregroundStyle(.secondary)
+                    }.padding(.vertical, 2)
+                }
+            }
+            if !operations.isEmpty && !visibleTrades {
+                Text("Aucun achat ou vente ne correspond à une séance de cette période.").font(.caption).foregroundStyle(.secondary)
             }
         }
+        .onChange(of: selection) { _, value in
+            if let value { pinnedIndex = value }
+        }
     }
+
+    private func executionText(_ order: AtlasTrade) -> String {
+        let quantity = order.quantity.map { fmt.number($0) } ?? "—"
+        let price = order.price.map { fmt.money($0) } ?? "—"
+        return quantity + " à " + price + " · Frais " + fmt.money(order.fees)
+    }
+
+    private func candleReadout(_ c: Candle) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(AtlasChartMath.label(c.date, wide: true, zone: exchangeZone))
+                .font(.subheadline.weight(.semibold))
+            let currency = chartCurrency ?? "EUR"
+            let values = [("Ouverture", c.open), ("Plus haut", c.high), ("Plus bas", c.low), ("Clôture", c.close)]
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 68), spacing: 6)], spacing: 5) {
+                ForEach(values.indices, id: \.self) { i in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(values[i].0).font(.caption2).foregroundStyle(.secondary)
+                        Text(fmt.money(values[i].1, currency)).font(.caption.weight(.semibold)).monospacedDigit().minimumScaleFactor(0.68).lineLimit(1)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }.accessibilityIdentifier("atlasCandleReadout")
+    }
+
     private func demoChart() {
-        let count = period == "1mo" ? 22 : (period == "1y" ? 120 : 60)
-        candles = (0..<count).map { i in
-            let base = 54 + Double(i) * 0.075
-            let a = base + sin(Double(i) * 0.83), b = base + cos(Double(i) * 0.72)
-            return Candle(date: Date(timeIntervalSince1970: 1796601600 - Double(count - i) * 86400), open: a, high: max(a, b) + 0.38, low: min(a, b) - 0.31, close: b)
+        let count = period == "1mo" ? 22 : (period == "1y" ? 260 : 135)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = AtlasChartMath.utc
+        guard var d = AtlasChartMath.date("2026-12-10") else { return }
+        var dates: [Date] = []
+        while dates.count < count {
+            let weekday = calendar.component(.weekday, from: d)
+            if weekday != 1 && weekday != 7 { dates.append(d) }
+            guard let previous = calendar.date(byAdding: .day, value: -1, to: d) else { break }
+            d = previous
+        }
+        candles = dates.reversed().enumerated().map { i, date in
+            let base = 54 + Double(i) * 0.03
+            let a = base + sin(Double(i) * 0.56), b = base + cos(Double(i) * 0.48)
+            return Candle(date: date, open: a, high: max(a, b) + 0.38, low: min(a, b) - 0.31, close: b)
         }
         chartCurrency = "EUR"
+        exchangeZone = AtlasChartMath.utc
+        selection = nil
+        pinnedIndex = nil
     }
     @MainActor private func load() async {
         guard let symbol, !symbol.isEmpty, symbol.count <= 45,
               let component = symbol.addingPercentEncoding(withAllowedCharacters: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-.^=_"))),
               let url = URL(string: "https://query1.finance.yahoo.com/v8/finance/chart/\(component)?range=\(period)&interval=1d") else { return }
         let id = UUID(); request = id
-        chosenDate = nil; candles = []; loading = true; didRequest = true; loadError = false
+        selection = nil; pinnedIndex = nil; candles = []; loading = true; didRequest = true; loadError = false
         do {
             var req = URLRequest(url: url, timeoutInterval: 12)
             req.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
@@ -144,12 +271,18 @@ struct AtlasPositionDetail: View {
                   let history = try JSONDecoder().decode(QuoteResponse.self, from: data).chart.result?.first,
                   let dates = history.timestamp, let q = history.indicators.quote.first else { throw AtlasError.invalid }
             let count = [dates.count, q.open.count, q.high.count, q.low.count, q.close.count].min() ?? 0
-            let next: [Candle] = (0..<count).compactMap { i in
-                guard let a = q.open[i], let hi = q.high[i], let lo = q.low[i], let b = q.close[i], [a, hi, lo, b].allSatisfy(\.isFinite) else { return nil }
+            let observed: [Candle] = (0..<count).compactMap { i in
+                guard let a = q.open[i], let hi = q.high[i], let lo = q.low[i], let b = q.close[i], AtlasChartMath.isComplete(open: a, high: hi, low: lo, close: b), dates[i].isFinite else { return nil }
                 return Candle(date: Date(timeIntervalSince1970: dates[i]), open: a, high: hi, low: lo, close: b)
             }
+            let zone = history.meta?.exchangeTimezoneName.flatMap { TimeZone(identifier: $0) } ?? AtlasChartMath.utc
+            var unique: [String: Candle] = [:]
+            for candle in observed.sorted(by: { $0.date < $1.date }) { unique[AtlasChartMath.day(candle.date, zone: zone)] = candle }
+            let next = unique.values.sorted { $0.date < $1.date }
             guard !next.isEmpty else { throw AtlasError.invalid }
-            candles = next; chartCurrency = history.meta?.currency
+            exchangeZone = zone
+            candles = next
+            chartCurrency = history.meta?.currency
         } catch { if request == id { loadError = true } }
         if request == id { loading = false }
     }
