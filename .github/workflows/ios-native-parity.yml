@@ -7,10 +7,14 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 23
     steps:
       - uses: actions/checkout@v4
+      - name: Require iOS 26 SDK for native Liquid Glass
+        run: |
+          xcodebuild -version
+          test "$(xcrun --sdk iphoneos --show-sdk-version | cut -d. -f1)" -ge 26
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

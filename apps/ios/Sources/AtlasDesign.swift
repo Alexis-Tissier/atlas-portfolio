@@ -34,37 +34,6 @@ struct AtlasSurface: ViewModifier {
     }
 }
 
-struct AtlasGlass: ViewModifier {
-    let circle: Bool
-    var interactive = false
-    @Environment(\.accessibilityReduceTransparency) var reduceTransparency
-    @Environment(\.colorScheme) var scheme
-
-    @ViewBuilder func body(content: Content) -> some View {
-        if reduceTransparency {
-            content.background(scheme == .dark ? Color(red: 0.12, green: 0.14, blue: 0.20) : .white, in: Capsule())
-                .overlay(Capsule().strokeBorder(.primary.opacity(0.13), lineWidth: 1).allowsHitTesting(false))
-        } else {
-            #if compiler(>=6.2)
-            if #available(iOS 26.0, *) {
-                if circle { content.glassEffect(.regular.interactive(interactive), in: Circle()) }
-                else { content.glassEffect(.regular.interactive(interactive), in: Capsule()) }
-            } else {
-                fallback(content)
-            }
-            #else
-            fallback(content)
-            #endif
-        }
-    }
-
-    private func fallback(_ content: Content) -> some View {
-        content.background(.regularMaterial, in: Capsule())
-            .overlay(Capsule().strokeBorder(.white.opacity(scheme == .dark ? 0.14 : 0.72), lineWidth: 1).allowsHitTesting(false))
-            .shadow(color: AtlasTheme.midnight.opacity(0.12), radius: 13, x: 0, y: 7)
-    }
-}
-
 enum AtlasTab: Int, CaseIterable, Identifiable {
     case home, positions, transactions, performance, budget
     var id: Int { rawValue }
@@ -85,72 +54,6 @@ enum AtlasTab: Int, CaseIterable, Identifiable {
         case .performance: return "chart.line.uptrend.xyaxis"
         case .budget: return "wallet.bifold.fill"
         }
-    }
-}
-
-struct AtlasDock: View {
-    @Binding var selected: AtlasTab
-    @Namespace var selection
-    @Environment(\.accessibilityReduceMotion) var reduceMotion
-    @Environment(\.colorScheme) var scheme
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(AtlasTab.allCases) { tab in
-                Button {
-                    if reduceMotion { selected = tab }
-                    else { withAnimation(.spring(response: 0.33, dampingFraction: 0.79)) { selected = tab } }
-                } label: {
-                    VStack(spacing: 5) {
-                        Image(systemName: tab.icon).font(.system(size: 17, weight: .semibold)).frame(height: 19)
-                        Text(tab.name).font(.system(size: 9, weight: selected == tab ? .bold : .medium))
-                            .lineLimit(1).minimumScaleFactor(0.78)
-                    }
-                    .foregroundStyle(selected == tab ? (scheme == .dark ? AtlasTheme.sky : AtlasTheme.brand) : Color.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 47)
-                    .background {
-                        if selected == tab {
-                            Capsule().fill((scheme == .dark ? AtlasTheme.sky : AtlasTheme.brand).opacity(0.14))
-                                .matchedGeometryEffect(id: "atlasActiveTab", in: selection)
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(tab.name)
-                .accessibilityIdentifier("atlasTab-\(tab.id)")
-                .accessibilityAddTraits(selected == tab ? [.isSelected] : [])
-            }
-        }
-        .padding(5)
-        .background {
-            Color.clear.modifier(AtlasGlass(circle: false)).allowsHitTesting(false)
-        }
-        .frame(maxWidth: 500)
-        .padding(.horizontal, 15)
-        .padding(.top, 5)
-        .padding(.bottom, 3)
-    }
-}
-
-struct AtlasRoundAction: View {
-    let symbol: String
-    let label: String
-    var identifier: String = ""
-    var action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 18, weight: .semibold))
-                .frame(width: 46, height: 46)
-                .background {
-                    Color.clear.modifier(AtlasGlass(circle: true)).allowsHitTesting(false)
-                }
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-        .accessibilityIdentifier(identifier)
     }
 }
 
@@ -200,6 +103,5 @@ extension View {
             .scrollContentBackground(.hidden)
             .background { AtlasBackground() }
             .toolbarBackground(.hidden, for: .navigationBar)
-            .toolbar(.hidden, for: .tabBar)
     }
 }

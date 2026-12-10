@@ -39,8 +39,29 @@ struct AtlasRoot: View {
     var body: some View {
         TabView(selection: $selected) {
             NavigationStack {
-                AtlasHome(snapshot: snapshot, demo: demo, hidden: hidden,
-                          togglePrivacy: { hidden.toggle() }, onSync: { showSync = true })
+                AtlasHome(snapshot: snapshot, demo: demo, hidden: hidden, onSync: { showSync = true })
+                    .toolbar {
+                        ToolbarItem(placement: .principal) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "square.stack.3d.up.fill")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 28, height: 28)
+                                    .background(AtlasTheme.brand.gradient, in: RoundedRectangle(cornerRadius: 9))
+                                    .accessibilityHidden(true)
+                                Text("Atlas").font(.system(.title3, design: .rounded, weight: .bold))
+                            }.accessibilityLabel("Atlas")
+                        }
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button { hidden.toggle() } label: { Image(systemName: hidden ? "eye.slash" : "eye") }
+                                .accessibilityLabel(hidden ? "Afficher les montants" : "Masquer les montants")
+                                .accessibilityIdentifier("atlasPrivacy")
+                        }
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button { showSync = true } label: { Image(systemName: "arrow.triangle.2.circlepath") }
+                                .accessibilityLabel("Synchroniser").accessibilityIdentifier("atlasSync")
+                        }
+                    }
             }
             .tabItem { Label(AtlasTab.home.name, systemImage: AtlasTab.home.icon) }.tag(AtlasTab.home)
             NavigationStack { AtlasPositions(snapshot: snapshot, demo: demo, hidden: hidden) }
@@ -53,7 +74,6 @@ struct AtlasRoot: View {
                 .tabItem { Label(AtlasTab.budget.name, systemImage: AtlasTab.budget.icon) }.tag(AtlasTab.budget)
         }
         .background { AtlasBackground() }
-        .safeAreaInset(edge: .bottom, spacing: 1) { AtlasDock(selected: $selected) }
         .sheet(isPresented: $showSync) {
             NavigationStack { syncForm.toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fermer") { showSync = false } } } }
         }
