@@ -19,8 +19,9 @@ jobs:
         run: |
           python apps/ios/tests/test_export.py
           python apps/ios/export_atlas.py --demo --output "$RUNNER_TEMP/Atlas-Demo.atlasenc"
+          python apps/ios/tests/test_export.py --encrypted-fixture "$RUNNER_TEMP/Atlas-V2.atlasenc"
           swiftc apps/ios/Sources/Snapshot.swift apps/ios/tests/main.swift -o "$RUNNER_TEMP/test-crypto"
-          "$RUNNER_TEMP/test-crypto" "$RUNNER_TEMP/Atlas-Demo.atlasenc"
+          "$RUNNER_TEMP/test-crypto" "$RUNNER_TEMP/Atlas-Demo.atlasenc" "$RUNNER_TEMP/Atlas-V2.atlasenc"
       - name: Compile simulator and device builds
         working-directory: apps/ios
         run: |

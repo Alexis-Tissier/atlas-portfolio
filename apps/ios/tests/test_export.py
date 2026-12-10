@@ -28,6 +28,10 @@ def fixture(db):
         ('2026-09-12',5558),('2026-09-13',5608),('2026-10-12',6500),('2026-11-16',6580),('2026-12-10',6722.5);
     INSERT INTO account_snapshots(account_id,date,total_value) VALUES
         ('b','2026-09-12',998),('b','2026-09-13',1008),('b','2026-10-12',1010),('b','2026-11-16',1020),('b','2026-12-10',1022.5);
+    INSERT INTO account_snapshots(account_id,date,total_value)
+        SELECT 'a',date,total_value-4500-(SELECT total_value FROM account_snapshots WHERE account_id='b' AND date=h.date) FROM portfolio_snapshots h
+        UNION ALL SELECT 'c',date,4500 FROM portfolio_snapshots
+        UNION ALL SELECT 'd',date,452 FROM portfolio_snapshots;
     CREATE TABLE personal_vehicles(id INTEGER,name TEXT,purchase_cents INTEGER,estimated_cents INTEGER,valued_on TEXT);
     CREATE TABLE personal_vehicle_exclusions(vehicle_id INTEGER);
     INSERT INTO personal_vehicles VALUES(1,'Voiture exemple',420000,290000,'2026-12-10'),(2,'Ancien véhicule exemple',70000,50000,'2026-12-10');
@@ -69,7 +73,7 @@ class ExportTests(unittest.TestCase):
             self.assertEqual(p["extras"]["closed"][0]["cost"],202)
             self.assertEqual(p["extras"]["performance"]["b"]["realized"],36)
             self.assertEqual(p["extras"]["performance"][""]["value"],7174.5)
-            self.assertEqual(p["extras"]["accountHistory"][""],[])
+            self.assertAlmostEqual(p["extras"]["accountHistory"][""][-1]["value"],7174.5)
             self.assertEqual(p["extras"]["performance"]["b"]["value"],1022.5)
             self.assertEqual(p["extras"]["quoteSymbols"]["w"],"DEMO.PA")
             self.assertTrue(encrypt(p,"test-only-passphrase").startswith(b"ATLAS01"))
@@ -84,12 +88,15 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(classify(dict(merchant="Virement Livret A",amountCents=-12000,initialCategory="Épargne"),{}),("Virements internes","Transfert",False))
 
 if __name__=="__main__":
-    if len(sys.argv)>2 and sys.argv[1]=="--preview":
+    if len(sys.argv)>2 and sys.argv[1] in ("--preview", "--encrypted-fixture"):
         with tempfile.TemporaryDirectory() as d:
             path=Path(d)/"atlas.sqlite"
             with sqlite3.connect(path) as db: fixture(db)
             p=snapshot_from(path)
             p["created"]="Démonstration fictive"
-            Path(sys.argv[2]).write_text(json.dumps(p,ensure_ascii=False,indent=2))
+            if sys.argv[1] == "--preview":
+                Path(sys.argv[2]).write_text(json.dumps(p,ensure_ascii=False,indent=2))
+            else:
+                Path(sys.argv[2]).write_bytes(encrypt(p,"atlas-test-fixture"))
     else:
         unittest.main()

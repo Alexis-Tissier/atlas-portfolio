@@ -1,33 +1,46 @@
-# Atlas iOS — prototype 0.0.1
+# Atlas iPhone · version de travail 0.0.2
 
-Application SwiftUI native iOS 17+, quatre onglets, données fictives au premier lancement.
-Pas de serveur ni de CloudKit, ni de compte payant nécessaire pour l'essai. iCloud Drive est
-un transport de fichier choisi via le sélecteur Fichiers d'iOS. L'IPA est non signé :
-SideStore doit signer et installer sur l'appareil (compte gratuit, renouvellement 7 jours).
-L'installation réelle doit être vérifiée sur l'iPhone.
+Application native SwiftUI pour iOS 17 et ultérieur. Les cinq onglets sont Accueil,
+Positions, Transactions, Performance et Budget. Le bouton de synchronisation se
+trouve en haut de l’Accueil.
 
-## Essai sans données réelles
-Télécharger l'IPA et Atlas-Demo.atlasenc depuis la prépublication iOS.
-Signer l'IPA via SideStore, mettre le fichier fictif dans iCloud Drive, ouvrir Atlas >
-Synchro > Importer depuis Fichiers. Phrase publique : atlas-demo-2026.
-Vérifier le total fictif de 1 200 EUR, le budget, le verrouillage, puis rouvrir
-la copie enregistrée en mode avion.
+## Copie de Windows
 
-## Export local Windows / Linux (après validation du test)
-Installer Python 3 puis `python -m pip install cryptography`.
-Exécuter localement `python export_atlas.py --output "CHEMIN_ICLOUD/Atlas/atlas-sync.atlasenc"`.
-La phrase secrète est demandée sans écho; utiliser une phrase longue et unique.
-Le fichier d'origine SQLite n'est jamais écrit : connexion mode=ro et backup SQLite en mémoire.
-Le fichier exporté est un instantané réduit, pas une sauvegarde complète; il ne contient
-ni notes, ni références bancaires, ni transactions de bourse détaillées.
-Les catégories de budget affichées sont les catégories enregistrées (pas le calcul complet du moteur Windows).
-Le total correspond aux comptes inclus et aux positions valorisées en EUR;
-l'historique est celui des snapshots enregistrés, pas une reconstruction.
-Pas de modification des soldes ni d'écriture sur Windows depuis iOS.
-Import manuel uniquement, pas de synchro automatique ni bidirectionnelle.
-La copie locale iOS est stockée chiffrée dans SQLite, exclue de la sauvegarde iCloud du système;
-la phrase est redemandée pour ouvrir et après passage en arrière-plan.
-Ne jamais déposer sur GitHub un fichier personnel, même chiffré.
-Après le test fictif, utiliser Synchro > Effacer la copie iPhone pour importer une copie personnelle avec une autre phrase. La suppression locale ne touche pas Windows ni iCloud.
-Format: ATLAS01 + sel aléatoire 16 octets + nonce 12 octets + AES-256-GCM ciphertext/tag.
-PBKDF2-HMAC-SHA256 600 000 itérations. Authentification du magic. Aucun secret sur GitHub.
+L’application accepte la copie chiffrée existante (format v1) et le nouvel export
+(v2). Pour les onglets enrichis, garder **export_atlas.py** et **mobile_export.py**
+dans le même dossier sur le PC. Avec Python 3, depuis ce dossier dans PowerShell :
+
+```powershell
+py -m pip install cryptography
+py .\export_atlas.py --output .\Atlas-Perso.atlasenc
+```
+
+Saisir une phrase secrète unique d’au moins 16 caractères. Le script retrouve
+`%APPDATA%\Atlas Portfolio\atlas.sqlite` par défaut, ou accepte `--db` avec un
+autre chemin. Il lit une copie cohérente de la base sans la modifier. Placer
+uniquement le fichier chiffré dans iCloud Drive ou Fichiers. Dans Atlas,
+ouvrir **Accueil → bouton de synchronisation → Importer depuis Fichiers**.
+
+Les fichiers personnels SQLite, CSV et ATLASENC ne doivent pas être publiés.
+La phrase n’est enregistrée ni dans la copie ni dans l’application. Les montants
+réels sont remasqués par verrouillage quand l’application passe en arrière-plan.
+La cotation publique n’est chargée que sur demande depuis une fiche de titre ;
+seul le symbole public est envoyé au fournisseur, sans position ni compte.
+
+## Contenu et limites
+
+- Accueil : patrimoine, comptes et biens personnels, inclusion/exclusion importée.
+- Positions : lignes ouvertes, cycles clôturés dont les opérations permettent de
+  calculer le coût, fiche titre et bougies lorsque la cotation est disponible.
+- Transactions : journal, filtres et fiche d’une opération, **sans saisie**.
+- Performance : mesures et graphiques par compte, plus-values et flux.
+  Les calculs mobiles exploitent les observations réellement exportées.
+  Ils ne reconstituent pas les jours ou cotations manquants de Windows.
+- Budget : dépenses, revenus, bilan avant/après investissements, catégories, journal.
+  L’import de relevés et la modification des catégories restent sur le PC.
+- Import manuel, lecture seule. Pas d’écriture de Windows depuis l’iPhone.
+
+Le prototype doit être signé localement (AltStore Classic ou équivalent).
+La compilation, la navigation et l’écran peuvent être vérifiés via le workflow
+iOS. L’installation sur un appareil, les cotations réelles et un import personnel
+restent distincts des tests sur données fictives.
