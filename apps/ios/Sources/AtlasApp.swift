@@ -98,8 +98,8 @@ struct AtlasRoot: View {
                 if hasLocal { Button("Effacer la copie iPhone", role: .destructive) { resetting = true } }
             } header: { Text("Confidentialité") } footer: { Text("L’iPhone ne modifie ni le fichier iCloud ni la base Windows.") }
             Section {
-                if let followSource {
-                    LabeledContent("Fichier suivi", value: followSource.filename)
+                if let activeSource = followSource {
+                    LabeledContent("Fichier suivi", value: activeSource.filename)
                     if refreshing { ProgressView("Vérification en cours…") }
                     else { Button("Vérifier maintenant") { Task { await syncNow(showUnchanged: true) } } }
                     Button("Arrêter le suivi", role: .destructive) {
