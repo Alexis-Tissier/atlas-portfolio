@@ -14,6 +14,25 @@ if CommandLine.arguments.count > 2 {
     precondition(v2.extras?.trades.count == 9 && v2.extras?.assets.count == 3)
     precondition(v2.extras?.performance["b"]?.realized == 36 && v2.extras?.accountHistory[""]?.count == 5)
     precondition(v2.movements.first(where: { $0.merchant == "Livret A" })?.nature == "Transfert")
+    let accountScope = AtlasScope.performance(v2, selected: ["a", "c"])!
+    precondition(abs(accountScope.totals.value - 5700.0) < 0.00001)
+    precondition(abs(accountScope.totals.opening - 5600.0) < 0.00001)
+    precondition(abs(accountScope.totals.totalGain - 100.0) < 0.00001)
+    precondition(AtlasScope.performance(v2, selected: ["b"])?.totals.realized == 36)
+    // Moving money between selected accounts must not create artificial deposits or withdrawals.
+    let x = v2.extras!
+    let inner = AtlasTrade(id: "transfer", date: "2026-10-10", type: "transfer",
+        account: nil, from: "a", to: "c", security: nil, name: nil, ticker: nil,
+        quantity: nil, price: nil, amount: 200, fees: 0)
+    let added = AtlasExtras(assets: x.assets, trades: x.trades + [inner], closed: x.closed,
+        accountHistory: x.accountHistory, performance: x.performance, quoteSymbols: x.quoteSymbols)
+    let internalFixture = AtlasSnapshot(version: v2.version, created: v2.created, accounts: v2.accounts, positions: v2.positions,
+        history: v2.history, movements: v2.movements, extras: added)
+    let pair = AtlasScope.performance(internalFixture, selected: ["a", "c"])!.totals
+    precondition(pair.deposits == 0 && pair.withdrawals == 0)
+    let mixed = AtlasScope.performance(internalFixture, selected: ["a", "b"])!.totals
+    precondition(mixed.deposits == 1000 && mixed.withdrawals == 200)
+
 }
 let localMidnight = ISO8601DateFormatter().date(from: "2026-09-10T23:10:00Z")!
 precondition(AtlasChartMath.day(localMidnight, zone: AtlasChartMath.paris) == "2026-09-11")
@@ -33,3 +52,8 @@ precondition(AtlasCopyUpdate.acceptableFilename("Atlas-Perso.atlasenc"))
 precondition(!AtlasCopyUpdate.acceptableFilename("../Atlas-Perso.atlasenc"))
 precondition(!AtlasCopyUpdate.acceptableFilename("Atlas-Perso.sqlite"))
 print("Encrypted interoperability, chart precision and copy-update policy checks passed")
+
+let budgetJanuary = ISO8601DateFormatter().date(from: "2027-01-03T11:00:00Z")!
+let budgetDecember = ISO8601DateFormatter().date(from: "2026-12-10T11:00:00Z")!
+precondition(AtlasBudgetMonth.previous(from: budgetJanuary) == "2026-12")
+precondition(AtlasBudgetMonth.previous(from: budgetDecember) == "2026-11")

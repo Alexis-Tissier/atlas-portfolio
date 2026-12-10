@@ -23,7 +23,7 @@ struct AtlasRoot: View {
     @State private var importedSource: AtlasSyncSource?
     @State private var refreshing = false
     @State private var syncNote = ""
-    // Only while the app is unlocked and active. Never persisted or sent to the background task.
+    // An unlocked session may use its phrase in memory; iOS Keychain is the only persistent location.
     @State private var sessionPhrase = ""
     @State private var hasCandidate = false
     @State private var pending: Data?
@@ -44,11 +44,8 @@ struct AtlasRoot: View {
                     .toolbar {
                         ToolbarItem(placement: .principal) {
                             HStack(spacing: 8) {
-                                Image(systemName: "square.stack.3d.up.fill")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 28, height: 28)
-                                    .background(AtlasTheme.brand.gradient, in: RoundedRectangle(cornerRadius: 9))
+                                Image("AtlasBrand").resizable().scaledToFit()
+                                    .frame(width: 30, height: 30)
                                     .accessibilityHidden(true)
                                 Text("Atlas").font(.system(.title3, design: .rounded, weight: .bold))
                             }.accessibilityLabel("Atlas")
@@ -131,13 +128,20 @@ struct AtlasRoot: View {
 
     private func loadVaultStatus() {
         #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--atlas-reset-test-keychain") { AtlasKeychain.clear() }
         if ProcessInfo.processInfo.arguments.contains("--atlas-vault-test"),
            let fixture = Bundle.main.url(forResource: "AtlasUITest", withExtension: "atlasenc"),
            let data = try? Data(contentsOf: fixture) {
             try? LocalVault().write(data)
         }
         #endif
-        hasLocal = ((try? LocalVault().read()) ?? nil) != nil
+        guard !vaultReady else { return }
+        let local = (try? LocalVault().read()) ?? nil
+        hasLocal = local != nil
+        if let local, let phrase = AtlasKeychain.read(),
+           let decoded = try? AtlasCrypto.decode(local, password: phrase) {
+            snapshot = decoded; demo = false; sessionPhrase = phrase
+        }
         vaultReady = true
     }
 
@@ -169,7 +173,7 @@ struct AtlasRoot: View {
                 Toggle("Masquer les montants", isOn: $hidden)
                 Button("Verrouiller les données") { lock() }
                 if hasLocal { Button("Effacer la copie iPhone", role: .destructive) { resetting = true } }
-            } header: { Text("Confidentialité") } footer: { Text("L’iPhone ne modifie ni le fichier iCloud ni la base Windows.") }
+            } header: { Text("Confidentialité") } footer: { Text("L’iPhone ne modifie ni le fichier iCloud ni la base Windows. Après le premier déverrouillage, Atlas garde la phrase dans le trousseau de cet iPhone pour rouvrir la copie.") }
             Section {
                 if let activeSource = followSource {
                     LabeledContent("Fichier suivi", value: activeSource.filename)
@@ -239,6 +243,7 @@ struct AtlasRoot: View {
         } message: { Text("La copie locale et le suivi seront retirés de cet iPhone. Ni Atlas Windows ni les fichiers iCloud Drive ne changent.") }
     }
     private func lock() {
+        AtlasKeychain.clear()
         snapshot = .demo; demo = true; password = ""; sessionPhrase = ""
         pending = nil; importedSource = nil; error = ""; isLocalUnlock = false
     }
@@ -258,7 +263,9 @@ struct AtlasRoot: View {
                 try vault.write(data)
             }
             snapshot = next; demo = false; hasLocal = true; pending = nil; password = ""
-            sessionPhrase = phrase; importedSource = nil; error = ""; showSync = false; selected = .home
+            sessionPhrase = phrase
+            if !AtlasKeychain.save(phrase) { syncNote = "Le trousseau iOS n’est pas accessible : Atlas ne pourra pas rouvrir automatiquement cette copie au prochain lancement." }
+            importedSource = nil; error = ""; showSync = false; selected = .home
             Task {
                 // A folder tracks a stable path when the desktop replaces the file atomically.
                 // Keep that folder binding when re-importing its file manually.

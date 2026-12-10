@@ -412,10 +412,20 @@ struct AtlasTrades: View {
 
 struct AtlasPerformance: View {
     let snapshot: AtlasSnapshot, hidden: Bool
-    @State private var account = ""
+    @State private var selectedAccounts: Set<String> = []
+    @State private var choosingAccounts = false
     @State private var period = 0
     var fmt: AtlasFormat { .init(hidden: hidden) }
-    var ledger: AtlasLedgerTotals? { snapshot.extras?.performance[account] }
+    var allSelected: Bool {
+        selectedAccounts.isEmpty || selectedAccounts == Set(snapshot.accounts.map(\.id))
+    }
+    private var scopeName: String {
+        if allSelected { return "Tous les comptes" }
+        if selectedAccounts.count == 1,
+           let u = snapshot.accounts.first(where: { selectedAccounts.contains($0.id) }) { return u.name }
+        return "\(selectedAccounts.count) comptes"
+    }
+    private func inScope(_ account: String) -> Bool { allSelected || selectedAccounts.contains(account) }
     private func trimmed(_ values: [AtlasPoint]) -> [AtlasPoint] {
         guard period != 0, let last = values.last?.date, let target = try? Date(last, strategy: Date.ISO8601FormatStyle().year().month().day().dateSeparator(.dash)),
               let start = Calendar(identifier: .gregorian).date(byAdding: .month, value: -period, to: target) else { return values }
@@ -423,15 +433,22 @@ struct AtlasPerformance: View {
         return values.filter { $0.date >= date }
     }
     var body: some View {
+        let performance = AtlasScope.performance(snapshot, selected: selectedAccounts)
         List {
             AtlasScreenLead(kicker: "PORTEFEUILLE", heading: "Performance", hint: "Rendements, gains et apports", icon: "chart.line.uptrend.xyaxis")
             Section {
-                Picker("Compte", selection: $account) {
-                    Text("Tous les comptes").tag("")
-                    ForEach(snapshot.accounts) { Text($0.name).tag($0.id) }
-                }
+                Button {
+                    choosingAccounts = true
+                } label: {
+                    HStack {
+                        Text("Comptes").foregroundStyle(.primary)
+                        Spacer()
+                        Text(scopeName).multilineTextAlignment(.trailing)
+                        Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold))
+                    }
+                }.accessibilityIdentifier("atlasPerformanceScope")
             }
-            if let l = ledger {
+            if let l = performance?.totals {
                 Section("Depuis l’ouverture") {
                     Metrics(pairs: [
                         ("Gain total", fmt.money(l.totalGain)),
@@ -446,7 +463,7 @@ struct AtlasPerformance: View {
                         Text("Tout").tag(0); Text("1 mois").tag(1); Text("6 mois").tag(6); Text("1 an").tag(12)
                     }.pickerStyle(.segmented)
                     if !hidden {
-                        HistoryChart(points: trimmed(snapshot.extras?.accountHistory[account] ?? []), title: "Valeur du portefeuille")
+                        HistoryChart(points: trimmed(performance?.history ?? []), title: "Valeur du portefeuille")
                         if l.flowAdjustedHistory.count > 1 { HistoryChart(points: trimmed(l.flowAdjustedHistory), title: "Rendement TWR estimé", percent: true) }
                     }
                 }
@@ -475,9 +492,9 @@ struct AtlasPerformance: View {
                         HistoryChart(points: trimmed(l.contributionsHistory ?? []), title: "Apports nets cumulés")
                     }
                 }
-                if account.isEmpty {
+                if allSelected || selectedAccounts.count > 1 {
                     Section("Résultat par compte") {
-                        ForEach(snapshot.accounts) { a in
+                        ForEach(snapshot.accounts.filter { inScope($0.id) }) { a in
                             if let data = snapshot.extras?.performance[a.id] {
                                 ValueRow(title: a.name, value: fmt.money(data.totalGain), detail: "Capital net : " + fmt.money(data.capital))
                             }
@@ -485,13 +502,13 @@ struct AtlasPerformance: View {
                     }
                 }
                 Section("Plus-value latente par classe") {
-                    let groups = Dictionary(grouping: snapshot.positions.filter { account.isEmpty || $0.account == account }, by: { $0.assetClass ?? "other" })
+                    let groups = Dictionary(grouping: snapshot.positions.filter { inScope($0.account) }, by: { $0.assetClass ?? "other" })
                     ForEach(groups.keys.sorted(), id: \.self) { k in
                         ValueRow(title: ["stock":"Actions","etf":"ETF","crypto":"Crypto","fund":"Fonds","bond":"Obligations"][k] ?? "Autres", value: fmt.money(groups[k]?.reduce(0.0) { $0 + $1.gain } ?? 0))
                     }
                 }
                 Section("Positions fermées") {
-                    let closed = (snapshot.extras?.closed ?? []).filter { account.isEmpty || $0.account == account }
+                    let closed = (snapshot.extras?.closed ?? []).filter { inScope($0.account) }
                     if closed.isEmpty { Text("Aucune position fermée avec un historique complet.").foregroundStyle(.secondary) }
                     else {
                         let capital = closed.reduce(0.0) { $0 + $1.cost }
@@ -510,16 +527,50 @@ struct AtlasPerformance: View {
                 }
             } else { Text("Performance détaillée disponible avec le nouvel export.").foregroundStyle(.secondary) }
         }.atlasList().navigationTitle("").navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $choosingAccounts) {
+            NavigationStack {
+                List {
+                    Section {
+                        Button {
+                            selectedAccounts = []
+                        } label: {
+                            HStack {
+                                Text("Tous les comptes").foregroundStyle(.primary)
+                                Spacer()
+                                if allSelected { Image(systemName: "checkmark") }
+                            }
+                        }
+                    }
+                    Section("Ou sélectionne les comptes à comparer ensemble") {
+                        ForEach(snapshot.accounts) { a in
+                            Button {
+                                if selectedAccounts.contains(a.id) { selectedAccounts.remove(a.id) }
+                                else { selectedAccounts.insert(a.id) }
+                            } label: {
+                                HStack {
+                                    Text(a.name).foregroundStyle(.primary)
+                                    Spacer()
+                                    if selectedAccounts.contains(a.id) {
+                                        Image(systemName: "checkmark.circle.fill")
+                                    } else { Image(systemName: "circle").foregroundStyle(.secondary) }
+                                }
+                            }.accessibilityAddTraits(selectedAccounts.contains(a.id) ? [.isSelected] : [])
+                        }
+                    }
+                }.atlasList().navigationTitle("Comptes").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("OK") { choosingAccounts = false } } }
+            }
+        }
     }
 }
 
 struct AtlasBudget: View {
     let snapshot: AtlasSnapshot, hidden: Bool
-    @State private var month = ""
+    @State private var month = AtlasBudgetMonth.previous()
     @State private var account = ""
     @State private var onlyReview = false
     var fmt: AtlasFormat { .init(hidden: hidden) }
-    private var months: [String] { Set(snapshot.movements.map { String($0.date.prefix(7)) }).sorted(by: >) }
+    private var months: [String] { Set(snapshot.movements.map { String($0.date.prefix(7)) } + [AtlasBudgetMonth.previous()]).sorted(by: >) }
     private var bankAccounts: [String] { Set(snapshot.movements.compactMap(\.account).filter { !$0.isEmpty }).sorted() }
     private var rows: [AtlasMovement] { snapshot.movements.filter { (month.isEmpty || $0.date.hasPrefix(month)) && (account.isEmpty || $0.account == account) }.sorted { $0.date > $1.date } }
     var body: some View {
@@ -537,7 +588,7 @@ struct AtlasBudget: View {
             Section("Période") {
                 Picker("Mois", selection: $month) {
                     Text("Tous").tag("")
-                    ForEach(months, id: \.self) { Text($0).tag($0) }
+                    ForEach(months, id: \.self) { Text(AtlasBudgetMonth.label($0)).tag($0) }
                 }
                 if !bankAccounts.isEmpty {
                     Picker("Compte", selection: $account) {

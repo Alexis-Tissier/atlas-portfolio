@@ -14,10 +14,10 @@ final class AtlasUITests: XCTestCase {
         cancel.tap()
         XCTAssertTrue(input.waitForExistence(timeout: 10))
     }
-    func testUnlockedCopySurvivesGoingHomeButNotAppRelaunch() {
+    func testUnlockedCopyResumesAfterGoingHomeAndRelaunch() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments += ["--atlas-vault-test", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments += ["--atlas-vault-test", "--atlas-reset-test-keychain", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         XCTAssertTrue(app.staticTexts["atlasVaultLocked"].waitForExistence(timeout: 12))
         app.buttons["atlasUnlockSaved"].tap()
@@ -32,8 +32,10 @@ final class AtlasUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Copie locale"].waitForExistence(timeout: 12))
         XCTAssertFalse(app.staticTexts["atlasVaultLocked"].exists)
         app.terminate()
+        app.launchArguments.removeAll { $0 == "--atlas-reset-test-keychain" }
         app.launch()
-        XCTAssertTrue(app.staticTexts["atlasVaultLocked"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["Copie locale"].waitForExistence(timeout: 12))
+        XCTAssertFalse(app.staticTexts["atlasVaultLocked"].exists)
     }
 
     func testCoreScreens() {
@@ -74,6 +76,11 @@ final class AtlasUITests: XCTestCase {
         check("Journal"); shot("05-Transactions")
         app.tabBars.buttons["Performance"].tap()
         check("Rendement annualisé"); shot("06-Performance")
+        app.buttons["atlasPerformanceScope"].tap()
+        app.buttons["PEA"].tap()
+        app.buttons["Livret A"].tap()
+        app.buttons["OK"].tap()
+        check("2 comptes")
         bottom.press(forDuration: 0.08, thenDragTo: top)
         check("Valeur du portefeuille")
         shot("06b-Courbe")

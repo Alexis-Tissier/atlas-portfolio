@@ -1,4 +1,4 @@
-# Atlas iPhone · version de travail 0.0.5
+# Atlas iPhone · version de travail 0.0.6
 
 Application native SwiftUI pour iOS 17 et ultérieur. Les cinq onglets sont Accueil,
 Positions, Transactions, Performance et Budget. Le bouton de synchronisation se
@@ -27,11 +27,11 @@ uniquement le fichier chiffré dans iCloud Drive ou Fichiers. Dans Atlas,
 ouvrir **Accueil → bouton de synchronisation → Importer depuis Fichiers**.
 
 Les fichiers personnels SQLite, CSV et ATLASENC ne doivent pas être publiés.
-La phrase n’est enregistrée ni dans la copie ni sur disque. Un écran de
-confidentialité masque les montants dans le sélecteur d’apps ; en revenant dans
-la même session iOS, Atlas reprend la copie ouverte. Après un redémarrage de
-l’app ou un verrouillage manuel, Atlas propose de déverrouiller la copie locale
-au lieu de charger la démo.
+La copie est chiffrée. Après le premier déverrouillage, Atlas conserve la phrase
+dans le trousseau iOS, accessible seulement sur cet iPhone quand il est
+déverrouillé. Atlas rouvre automatiquement la copie, même après un redémarrage
+de l’app. Un écran de confidentialité masque les montants dans le sélecteur
+d’apps. Le verrouillage manuel efface cette phrase ; il ne supprime pas la copie.
 La cotation publique n’est chargée que sur demande depuis une fiche de titre ;
 seul le symbole public est envoyé au fournisseur, sans position ni compte.
 
