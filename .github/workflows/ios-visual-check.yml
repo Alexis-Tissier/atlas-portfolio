@@ -1,0 +1,89 @@
+name: Atlas iOS visual check
+on:
+  push:
+    branches: [atlas-ios-visual-check]
+    paths: ['.github/workflows/ios-visual-check.yml']
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run stock SwiftUI app on an iPhone Simulator
+        working-directory: apps/ios
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p UITests "$RUNNER_TEMP/atlas-preview"
+          cat >> project.yml <<'YAML'
+            AtlasMobileUITests:
+              type: bundle.ui-testing
+              platform: iOS
+              sources: [UITests]
+              dependencies:
+                - target: AtlasMobile
+              settings:
+                base:
+                  GENERATE_INFOPLIST_FILE: YES
+                  PRODUCT_BUNDLE_IDENTIFIER: com.atlasportfolio.mobile.tests
+                  TEST_TARGET_NAME: AtlasMobile
+          schemes:
+            AtlasMobile:
+              build:
+                targets:
+                  AtlasMobile: all
+                  AtlasMobileUITests: [test]
+              test:
+                targets:
+                  - AtlasMobileUITests
+          YAML
+          cat > UITests/AtlasMobileUITests.swift <<'SWIFT'
+          import XCTest
+
+          final class AtlasMobileUITests: XCTestCase {
+              func testCaptureDemo() {
+                  continueAfterFailure = false
+                  let app = XCUIApplication()
+                  app.launch()
+                  let pages = [
+                    ("Accueil", "Mes comptes", "01-Accueil"),
+                    ("Positions", "ETF Monde — exemple", "02-Positions"),
+                    ("Budget", "Salaire exemple", "03-Budget"),
+                    ("Synchro", "Importer depuis Fichiers / iCloud Drive", "04-Synchro")
+                  ]
+                  for (tab, text, file) in pages {
+                      let button = app.tabBars.buttons[tab]
+                      XCTAssertTrue(button.waitForExistence(timeout: 12), "Tab " + tab)
+                      if tab != "Accueil" { button.tap() }
+                      XCTAssertTrue(app.staticTexts[text].firstMatch.waitForExistence(timeout: 10), text)
+                      let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+                      picture.name = file
+                      picture.lifetime = .keepAlways
+                      add(picture)
+                  }
+              }
+          }
+          SWIFT
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+          DEVICE="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; models=[x for k in sorted(d,reverse=True) for x in d[k] if x["name"].startswith("iPhone")]; pref=next((x for x in models if x["name"] in ("iPhone 17","iPhone 16")),models[0]); print(pref["udid"])')"
+          echo "Simulator ID: $DEVICE"
+          xcrun simctl list devices | grep "$DEVICE"
+          xcrun simctl boot "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl status_bar "$DEVICE" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState unplugged --batteryLevel 100 || true
+          xcodebuild test -project AtlasMobile.xcodeproj -scheme AtlasMobile -destination "id=$DEVICE" -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/visual.xcresult" -derivedDataPath "$RUNNER_TEMP/atlas-sim" CODE_SIGNING_ALLOWED=NO >"$RUNNER_TEMP/atlas-preview/xcodebuild.txt" 2>&1 || { tail -100 "$RUNNER_TEMP/atlas-preview/xcodebuild.txt"; exit 1; }
+      - name: Export screenshots
+        if: always()
+        run: |
+          if [ -d "$RUNNER_TEMP/visual.xcresult" ]; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/visual.xcresult" --output-path "$RUNNER_TEMP/atlas-preview"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Atlas-iPhone-Simulator
+          path: ${{ runner.temp }}/atlas-preview
+          retention-days: 3
