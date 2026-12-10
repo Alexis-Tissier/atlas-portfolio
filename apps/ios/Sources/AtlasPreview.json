@@ -1,0 +1,428 @@
+{
+  "version": 2,
+  "created": "Démonstration fictive",
+  "accounts": [
+    {
+      "id": "d",
+      "name": "CTO",
+      "kind": "cto",
+      "cash": 300.0,
+      "included": false
+    },
+    {
+      "id": "a",
+      "name": "Compte courant",
+      "kind": "current_account",
+      "cash": 1200.0,
+      "included": true
+    },
+    {
+      "id": "c",
+      "name": "Livret A",
+      "kind": "livret_a",
+      "cash": 4500.0,
+      "included": true
+    },
+    {
+      "id": "b",
+      "name": "PEA",
+      "kind": "pea",
+      "cash": 338.5,
+      "included": true
+    }
+  ],
+  "positions": [
+    {
+      "id": "p",
+      "account": "b",
+      "name": "ETF Monde exemple",
+      "ticker": "DEMO.PA",
+      "quantity": 12.0,
+      "price": 57.0,
+      "average": 50.125,
+      "security": "w",
+      "currency": "EUR"
+    },
+    {
+      "id": "q",
+      "account": "d",
+      "name": "Fonds exemple",
+      "ticker": "FUND.PA",
+      "quantity": 8.0,
+      "price": 19.0,
+      "average": 20.0,
+      "security": "u",
+      "currency": "EUR"
+    }
+  ],
+  "history": [
+    {
+      "date": "2026-09-12",
+      "value": 5558.0
+    },
+    {
+      "date": "2026-09-13",
+      "value": 5608.0
+    },
+    {
+      "date": "2026-10-12",
+      "value": 6500.0
+    },
+    {
+      "date": "2026-11-16",
+      "value": 6580.0
+    },
+    {
+      "date": "2026-12-10",
+      "value": 6722.5
+    }
+  ],
+  "movements": [
+    {
+      "id": "o1",
+      "date": "2026-12-01",
+      "merchant": "Salaire exemple",
+      "amountCents": 165000,
+      "category": "Salaire",
+      "nature": "Revenu",
+      "account": "Compte courant",
+      "review": false
+    },
+    {
+      "id": "o2",
+      "date": "2026-12-02",
+      "merchant": "Loyer exemple",
+      "amountCents": -55000,
+      "category": "Logement",
+      "nature": "Fixe",
+      "account": "Compte courant",
+      "review": false
+    },
+    {
+      "id": "o3",
+      "date": "2026-12-03",
+      "merchant": "Supermarché exemple",
+      "amountCents": -7300,
+      "category": "Courses",
+      "nature": "Variable",
+      "account": "Compte courant",
+      "review": false
+    },
+    {
+      "id": "o4",
+      "date": "2026-12-04",
+      "merchant": "Livret A",
+      "amountCents": -12000,
+      "category": "Virements internes",
+      "nature": "Transfert",
+      "account": "Compte courant",
+      "review": false
+    },
+    {
+      "id": "o5",
+      "date": "2026-12-05",
+      "merchant": "Virement vers PEA",
+      "amountCents": -16000,
+      "category": "Épargne",
+      "nature": "Épargne",
+      "account": "Compte courant",
+      "review": false
+    },
+    {
+      "id": "o6",
+      "date": "2026-12-06",
+      "merchant": "Libellé inconnu",
+      "amountCents": -1000,
+      "category": "À vérifier",
+      "nature": "À vérifier",
+      "account": "Compte courant",
+      "review": true
+    },
+    {
+      "id": "o7",
+      "date": "2026-11-15",
+      "merchant": "Boulangerie exemple",
+      "amountCents": -1400,
+      "category": "Courses",
+      "nature": "Variable",
+      "account": "Compte courant",
+      "review": false
+    }
+  ],
+  "extras": {
+    "assets": [
+      {
+        "id": "v2",
+        "name": "Ancien véhicule exemple",
+        "kind": "Véhicule",
+        "date": "2026-12-10",
+        "estimate": 500.0,
+        "debt": 0,
+        "included": false
+      },
+      {
+        "id": "v1",
+        "name": "Voiture exemple",
+        "kind": "Véhicule",
+        "date": "2026-12-10",
+        "estimate": 2900.0,
+        "debt": 0,
+        "included": true
+      },
+      {
+        "id": "p1",
+        "name": "Appartement exemple",
+        "kind": "Immobilier",
+        "date": "2026-12-10",
+        "estimate": 190000.0,
+        "debt": 150000.0,
+        "included": false
+      }
+    ],
+    "trades": [
+      {
+        "id": "t5",
+        "date": "2026-11-17",
+        "type": "dividend",
+        "account": "b",
+        "from": null,
+        "to": null,
+        "security": "w",
+        "name": "ETF Monde exemple",
+        "ticker": "DEMO.PA",
+        "quantity": null,
+        "price": null,
+        "amount": 4.0,
+        "fees": 0.0
+      },
+      {
+        "id": "t4",
+        "date": "2026-11-16",
+        "type": "sell",
+        "account": "b",
+        "from": null,
+        "to": null,
+        "security": "x",
+        "name": "Action exemple",
+        "ticker": "EX.PA",
+        "quantity": 4.0,
+        "price": 60.0,
+        "amount": 238.0,
+        "fees": 2.0
+      },
+      {
+        "id": "t3",
+        "date": "2026-09-12",
+        "type": "buy",
+        "account": "b",
+        "from": null,
+        "to": null,
+        "security": "x",
+        "name": "Action exemple",
+        "ticker": "EX.PA",
+        "quantity": 4.0,
+        "price": 50.0,
+        "amount": 202.0,
+        "fees": 2.0
+      },
+      {
+        "id": "t2",
+        "date": "2026-09-11",
+        "type": "buy",
+        "account": "b",
+        "from": null,
+        "to": null,
+        "security": "w",
+        "name": "ETF Monde exemple",
+        "ticker": "DEMO.PA",
+        "quantity": 12.0,
+        "price": 50.0,
+        "amount": 601.5,
+        "fees": 1.5
+      },
+      {
+        "id": "t1",
+        "date": "2026-09-10",
+        "type": "deposit",
+        "account": null,
+        "from": null,
+        "to": "b",
+        "security": null,
+        "name": null,
+        "ticker": null,
+        "quantity": null,
+        "price": null,
+        "amount": 1000.0,
+        "fees": 0.0
+      }
+    ],
+    "closed": [
+      {
+        "id": "t4",
+        "date": "2026-11-16",
+        "account": "b",
+        "security": "x",
+        "name": "Action exemple",
+        "ticker": "EX.PA",
+        "cost": 202.0,
+        "proceeds": 238.0
+      }
+    ],
+    "accountHistory": {
+      "b": [
+        {
+          "date": "2026-09-12",
+          "value": 998.0
+        },
+        {
+          "date": "2026-09-13",
+          "value": 1008.0
+        },
+        {
+          "date": "2026-10-12",
+          "value": 1010.0
+        },
+        {
+          "date": "2026-11-16",
+          "value": 1020.0
+        },
+        {
+          "date": "2026-12-10",
+          "value": 1022.5
+        }
+      ],
+      "d": [],
+      "a": [],
+      "c": []
+    },
+    "performance": {
+      "": {
+        "deposits": 1000.0,
+        "withdrawals": 0.0,
+        "opening": 0.0,
+        "realized": 36.0,
+        "unrealized": 82.5,
+        "dividends": 4.0,
+        "fees": 5.5,
+        "standaloneFees": 0.0,
+        "totalGain": 5722.5,
+        "capital": 1000.0,
+        "value": 6722.5,
+        "twr": 20.95178121626484,
+        "xirr": null,
+        "flowAdjustedHistory": [
+          {
+            "date": "2026-09-12",
+            "value": 0.0
+          },
+          {
+            "date": "2026-09-13",
+            "value": 0.8996041741633709
+          },
+          {
+            "date": "2026-10-12",
+            "value": 16.94854264123784
+          },
+          {
+            "date": "2026-11-16",
+            "value": 18.387909319899244
+          },
+          {
+            "date": "2026-12-10",
+            "value": 20.95178121626484
+          }
+        ]
+      },
+      "d": {
+        "deposits": 0.0,
+        "withdrawals": 0.0,
+        "opening": 0.0,
+        "realized": 0.0,
+        "unrealized": -8.0,
+        "dividends": 0.0,
+        "fees": 0.0,
+        "standaloneFees": 0.0,
+        "totalGain": 452.0,
+        "capital": 0.0,
+        "value": 452.0,
+        "twr": null,
+        "xirr": null,
+        "flowAdjustedHistory": []
+      },
+      "a": {
+        "deposits": 0.0,
+        "withdrawals": 0.0,
+        "opening": 0.0,
+        "realized": 0.0,
+        "unrealized": 0,
+        "dividends": 0.0,
+        "fees": 0.0,
+        "standaloneFees": 0.0,
+        "totalGain": 1200.0,
+        "capital": 0.0,
+        "value": 1200.0,
+        "twr": null,
+        "xirr": null,
+        "flowAdjustedHistory": []
+      },
+      "c": {
+        "deposits": 0.0,
+        "withdrawals": 0.0,
+        "opening": 0.0,
+        "realized": 0.0,
+        "unrealized": 0,
+        "dividends": 0.0,
+        "fees": 0.0,
+        "standaloneFees": 0.0,
+        "totalGain": 4500.0,
+        "capital": 0.0,
+        "value": 4500.0,
+        "twr": null,
+        "xirr": null,
+        "flowAdjustedHistory": []
+      },
+      "b": {
+        "deposits": 1000.0,
+        "withdrawals": 0.0,
+        "opening": 0.0,
+        "realized": 36.0,
+        "unrealized": 82.5,
+        "dividends": 4.0,
+        "fees": 5.5,
+        "standaloneFees": 0.0,
+        "totalGain": 22.5,
+        "capital": 1000.0,
+        "value": 1022.5,
+        "twr": 2.4549098196392505,
+        "xirr": 9.335062365924296,
+        "flowAdjustedHistory": [
+          {
+            "date": "2026-09-12",
+            "value": 0.0
+          },
+          {
+            "date": "2026-09-13",
+            "value": 1.002004008016022
+          },
+          {
+            "date": "2026-10-12",
+            "value": 1.2024048096192175
+          },
+          {
+            "date": "2026-11-16",
+            "value": 2.2044088176352394
+          },
+          {
+            "date": "2026-12-10",
+            "value": 2.4549098196392505
+          }
+        ]
+      }
+    },
+    "quoteSymbols": {
+      "w": "DEMO.PA",
+      "x": "EX.PA",
+      "u": "FUND.PA"
+    }
+  }
+}

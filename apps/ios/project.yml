@@ -5,8 +5,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.0.1"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.0.2"
+    CURRENT_PROJECT_VERSION: "2"
 targets:
   AtlasMobile:
     type: application
@@ -21,3 +21,23 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
     dependencies:
       - sdk: libsqlite3.tbd
+  AtlasMobileUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: AtlasMobile
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.atlasportfolio.mobile.tests
+        TEST_TARGET_NAME: AtlasMobile
+schemes:
+  AtlasMobile:
+    build:
+      targets:
+        AtlasMobile: all
+        AtlasMobileUITests: [test]
+    test:
+      targets:
+        - AtlasMobileUITests

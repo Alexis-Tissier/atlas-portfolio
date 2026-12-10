@@ -4,6 +4,7 @@ import argparse, datetime, getpass, json, os, sqlite3, tempfile
 from pathlib import Path
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 import hashlib
+from mobile_export import classify, extras
 
 MAGIC=b"ATLAS01"
 MAX=64*1024*1024
@@ -35,7 +36,12 @@ def snapshot_from(path):
             raise ValueError("Prototype supports EUR account balances only")
         accounts=[dict(id=i,name=n,kind=t,cash=c,included=bool(w)) for i,n,t,c,w in db.execute("SELECT id,name,type,cash_balance,include_in_net_worth FROM accounts ORDER BY name,id")]
         if not accounts: raise ValueError("No accounts")
-        positions=[dict(id=i,account=a,name=n,ticker=t,quantity=q,price=p,average=avg) for i,a,n,t,q,p,avg in db.execute("SELECT p.id,p.account_id,s.name,s.ticker,p.quantity,p.current_price,p.average_price FROM positions p JOIN securities s ON s.id=p.security_id WHERE p.quantity<>0 ORDER BY p.id")]
+        positions=[dict(id=i,account=a,name=n,ticker=t,quantity=q,price=p,average=avg,security=sec,currency=currency) for i,a,n,t,q,p,avg,sec,currency in db.execute("""
+            SELECT p.id,p.account_id,s.name,s.ticker,p.quantity,
+                p.current_price,
+                p.average_price,s.id,s.currency FROM positions p JOIN securities s ON s.id=p.security_id
+            WHERE p.quantity>0 ORDER BY p.quantity*p.current_price DESC,p.id
+        """)]
         history=[dict(date=d,value=v) for d,v in db.execute("SELECT date,total_value FROM portfolio_snapshots ORDER BY date")]
         movements=[]
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='budget_state'").fetchone():
@@ -43,8 +49,10 @@ def snapshot_from(path):
             if raw:
                 b=json.loads(raw[0])
                 for o in b.get("operations",[]):
-                    movements.append(dict(id=o["id"],date=o["date"],merchant=o["merchant"],amountCents=o["amountCents"],category=o.get("categoryOverride") or o.get("initialCategory") or "À vérifier",nature=o.get("natureOverride") or o.get("initialNature") or "À vérifier"))
-        return dict(version=1,created=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00","Z"),accounts=accounts,positions=positions,history=history,movements=movements)
+                    category,nature,review=classify(o,b)
+                    movements.append(dict(id=o["id"],date=o["date"],merchant=o["merchant"],amountCents=o["amountCents"],category=category,nature=nature,account=o.get("account",""),review=review))
+        now=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00","Z")
+        return dict(version=2,created=now,accounts=accounts,positions=positions,history=history,movements=movements,extras=extras(db,accounts,positions,history,now))
     finally:
         src.close();db.close()
 

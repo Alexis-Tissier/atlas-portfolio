@@ -17,7 +17,11 @@ struct AtlasPosition: Codable, Identifiable {
     let quantity: Double
     let price: Double
     let average: Double
+    var security: String? = nil
+    var currency: String? = nil
     var value: Double { quantity * price }
+    var cost: Double { quantity * average }
+    var gain: Double { value - cost }
 }
 struct AtlasPoint: Codable, Identifiable {
     let date: String
@@ -31,6 +35,55 @@ struct AtlasMovement: Codable, Identifiable {
     let amountCents: Int
     let category: String
     let nature: String
+    var account: String? = nil
+    var review: Bool? = nil
+}
+struct AtlasAsset: Codable, Identifiable {
+    let id: String, name: String, kind: String, date: String
+    let estimate: Double, debt: Double
+    let included: Bool
+    var net: Double { estimate - debt }
+}
+struct AtlasTrade: Codable, Identifiable {
+    let id: String, date: String, type: String
+    let account: String?, from: String?, to: String?, security: String?, name: String?, ticker: String?
+    let quantity: Double?, price: Double?
+    let amount: Double, fees: Double
+    var scope: Set<String> { Set([account, from, to].compactMap { $0 }) }
+    var kind: String {
+        switch type {
+        case "buy": return "Achat"
+        case "sell": return "Vente"
+        case "deposit": return "Dépôt"
+        case "withdrawal": return "Retrait"
+        case "transfer": return "Virement"
+        case "dividend": return "Dividende"
+        case "fee": return "Frais"
+        case "opening_cash": return "Solde initial"
+        case "opening_position": return "Position initiale"
+        default: return type
+        }
+    }
+}
+struct AtlasClose: Codable, Identifiable {
+    let id: String, account: String, security: String, name: String, ticker: String
+    let date: String, proceeds: Double, cost: Double
+    var gain: Double { proceeds - cost }
+}
+struct AtlasLedgerTotals: Codable {
+    let deposits: Double, withdrawals: Double, opening: Double
+    let realized: Double, unrealized: Double, dividends: Double, fees: Double, standaloneFees: Double
+    let totalGain: Double, capital: Double, value: Double
+    let twr: Double?, xirr: Double?
+    let flowAdjustedHistory: [AtlasPoint]
+}
+struct AtlasExtras: Codable {
+    let assets: [AtlasAsset]
+    let trades: [AtlasTrade]
+    let closed: [AtlasClose]
+    let accountHistory: [String: [AtlasPoint]]
+    let performance: [String: AtlasLedgerTotals]
+    let quoteSymbols: [String: String]
 }
 struct AtlasSnapshot: Codable {
     let version: Int
@@ -39,13 +92,15 @@ struct AtlasSnapshot: Codable {
     let positions: [AtlasPosition]
     let history: [AtlasPoint]
     let movements: [AtlasMovement]
-    var total: Double {
+    var extras: AtlasExtras? = nil
+    var investmentTotal: Double {
         let ids = Set(accounts.filter(\.included).map(\.id))
         return accounts.filter(\.included).reduce(0) { $0 + $1.cash } +
             positions.filter { ids.contains($0.account) }.reduce(0) { $0 + $1.value }
     }
+    var total: Double { investmentTotal + (extras?.assets.filter(\.included).reduce(0) { $0 + $1.net } ?? 0) }
     func validate() throws {
-        guard version == 1, !accounts.isEmpty, accounts.count <= 10000,
+        guard (version == 1 || (version == 2 && extras != nil)), !accounts.isEmpty, accounts.count <= 10000,
               positions.count <= 100000, movements.count <= 200000, history.count <= 100000,
               Set(accounts.map(\.id)).count == accounts.count,
               Set(positions.map(\.id)).count == positions.count,
@@ -54,8 +109,23 @@ struct AtlasSnapshot: Codable {
               accounts.allSatisfy({ $0.cash.isFinite }),
               positions.allSatisfy({ $0.quantity.isFinite && $0.price.isFinite && $0.average.isFinite && $0.value.isFinite }),
               history.allSatisfy({ $0.value.isFinite }), total.isFinite else { throw AtlasError.invalid }
+        if let extras {
+            guard extras.trades.count <= 200000, extras.assets.count <= 10000,
+                  extras.closed.count <= 200000,
+                  Set(extras.trades.map(\.id)).count == extras.trades.count,
+                  Set(extras.assets.map(\.id)).count == extras.assets.count,
+                  extras.trades.allSatisfy({ $0.amount.isFinite && $0.fees.isFinite }),
+                  extras.assets.allSatisfy({ $0.estimate.isFinite && $0.debt.isFinite }) else { throw AtlasError.invalid }
+        }
     }
-    static let demo = AtlasSnapshot(version: 1, created: "Démonstration fictive",
+    static var demo: AtlasSnapshot {
+        guard let url = Bundle.main.url(forResource: "AtlasPreview", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let sample = try? JSONDecoder().decode(Self.self, from: data),
+              (try? sample.validate()) != nil else { return legacyDemo }
+        return sample
+    }
+    static let legacyDemo = AtlasSnapshot(version: 1, created: "Démonstration fictive",
         accounts: [
             .init(id:"a", name:"Compte courant", kind:"current_account", cash:740, included:true),
             .init(id:"b", name:"Livret A", kind:"livret_a", cash:5200, included:true),

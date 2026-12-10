@@ -1,0 +1,60 @@
+name: Atlas iOS native app verification
+on:
+  push:
+    branches: [atlas-ios-native]
+    paths: ['apps/ios/**', '.github/workflows/ios-native-parity.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 23
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install cryptography
+      - name: Validate export and encrypted interoperability
+        run: |
+          python apps/ios/tests/test_export.py
+          python apps/ios/export_atlas.py --demo --output "$RUNNER_TEMP/Atlas-Demo.atlasenc"
+          swiftc apps/ios/Sources/Snapshot.swift apps/ios/tests/main.swift -o "$RUNNER_TEMP/test-crypto"
+          "$RUNNER_TEMP/test-crypto" "$RUNNER_TEMP/Atlas-Demo.atlasenc"
+      - name: Compile simulator and device builds
+        working-directory: apps/ios
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+          mkdir -p "$RUNNER_TEMP/atlas-preview" "$RUNNER_TEMP/ios-package"
+          xcodebuild -project AtlasMobile.xcodeproj -scheme AtlasMobile -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/atlas-device" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/atlas-preview/device.txt" 2>&1 || { tail -120 "$RUNNER_TEMP/atlas-preview/device.txt"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/payload/Payload"
+          cp -R "$RUNNER_TEMP/atlas-device/Build/Products/Release-iphoneos/AtlasMobile.app" "$RUNNER_TEMP/payload/Payload/"
+          (cd "$RUNNER_TEMP/payload"; zip -qr "$RUNNER_TEMP/ios-package/Atlas-iOS-0.0.2.ipa" Payload)
+          cp export_atlas.py mobile_export.py "$RUNNER_TEMP/ios-package"
+      - name: Verify native navigation and visual smoke
+        working-directory: apps/ios
+        run: |
+          DEVICE="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; models=[x for k in sorted(d,reverse=True) for x in d[k] if x["name"].startswith("iPhone")]; pref=next((x for x in models if x["name"] in ("iPhone 17","iPhone 16")),models[0]); print(pref["udid"])')"
+          xcrun simctl boot "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcodebuild test -project AtlasMobile.xcodeproj -scheme AtlasMobile -destination "id=$DEVICE" -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/atlas.xcresult" -derivedDataPath "$RUNNER_TEMP/atlas-sim" CODE_SIGNING_ALLOWED=NO >"$RUNNER_TEMP/atlas-preview/simulator.txt" 2>&1 || { tail -125 "$RUNNER_TEMP/atlas-preview/simulator.txt"; exit 1; }
+      - name: Export simulator screenshots
+        if: always()
+        run: |
+          if [ -d "$RUNNER_TEMP/atlas.xcresult" ]; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/atlas.xcresult" --output-path "$RUNNER_TEMP/atlas-preview"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Atlas-iPhone-Simulator
+          path: ${{ runner.temp }}/atlas-preview
+          retention-days: 7
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: Atlas-iOS-0.0.2-test
+          path: ${{ runner.temp }}/ios-package
+          retention-days: 14

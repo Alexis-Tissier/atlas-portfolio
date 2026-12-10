@@ -1,0 +1,215 @@
+"""Read-only mobile projection of the Atlas SQLite ledger."""
+from collections import defaultdict
+from datetime import date
+import math
+import re
+import unicodedata
+
+
+def norm(value):
+    stripped = unicodedata.normalize("NFD", value or "")
+    return " ".join("".join(c for c in stripped if not unicodedata.combining(c)).upper().split())
+
+
+def classify(operation, budget):
+    merchant = norm(operation.get("merchant"))
+    m = next((m for m in budget.get("merchants", []) if norm(m.get("key")) == merchant), {})
+    combined = norm((operation.get("merchant") or "") + " " + (operation.get("detail") or ""))
+    r = next((r for r in budget.get("rules", []) if norm(r.get("keyword")) and norm(r.get("keyword")) in combined), {})
+    init_category = operation.get("initialCategory") or ""
+    init_nature = operation.get("initialNature") or ""
+    override = operation.get("categoryOverride")
+    explicit = operation.get("natureOverride")
+    amount = operation["amountCents"]
+    livret = norm(operation.get("counterparty")) == "LIVRET A" or re.search(r"\bLIVRET A\b", norm(" ".join((operation.get(k) or "") for k in ("merchant", "detail", "bankSubcategory", "initialCategory", "categoryOverride"))))
+    if livret:
+        return "Virements internes", "Transfert", False
+    category = override or m.get("category") or (init_category if init_category != "À vérifier" else "") or r.get("category") or "À vérifier"
+    nature = explicit or m.get("nature") or (init_nature if init_nature != "À vérifier" else "") or r.get("nature") or "À vérifier"
+    if override and not explicit and category not in ("Épargne", "Virements internes", "À vérifier") and nature in ("Épargne", "Transfert"):
+        nature = "Variable" if amount < 0 else "Remboursement"
+    if not explicit:
+        if category == "Épargne":
+            nature = "Épargne"
+        elif category == "Virements internes":
+            nature = "Transfert"
+        elif amount > 0 and category in ("Salaire", "Aides", "Autres revenus"):
+            nature = "Revenu"
+        elif amount > 0 and category != "À vérifier" and nature not in ("Hors budget", "Revenu"):
+            nature = "Remboursement"
+    review = category == "À vérifier" or nature == "À vérifier" or (not override and not explicit and bool(m) and m.get("confidence") != "Fiable")
+    return category, nature, review
+
+
+def day(value):
+    try:
+        return date.fromisoformat(value[:10])
+    except (ValueError, TypeError):
+        return None
+
+
+def xirr(flows):
+    flows = [(d, amount) for d, amount in flows if d and abs(amount) > 1e-8]
+    if len(flows) < 2 or not (any(a > 0 for _, a in flows) and any(a < 0 for _, a in flows)):
+        return None
+    start, end = min(d for d, _ in flows), max(d for d, _ in flows)
+    if start == end:
+        return None
+    values = [((d - start).days / 365, amount) for d, amount in flows]
+    def npv(rate):
+        return sum(amount * math.exp(-t * rate) for t, amount in values)
+    brackets = [(-6, -2), (-2, -1), (-1, -.4), (-.4, 0), (0, .4), (.4, 1), (1, 2), (2, 6)]
+    roots = []
+    for lo, hi in brackets:
+        a, b = npv(lo), npv(hi)
+        if abs(a) < 1e-8: roots.append(lo)
+        if a * b >= 0: continue
+        for _ in range(75):
+            m = (lo + hi) / 2
+            c = npv(m)
+            if a * c <= 0: hi = m
+            else: lo, a = m, c
+        roots.append((lo + hi) / 2)
+    if abs(npv(6)) < 1e-8: roots.append(6)
+    return 100 * math.expm1(roots[0]) if len(roots) == 1 else None
+
+
+def twr(valuations, flows):
+    snapshots = sorted({d: p["value"] for p in valuations if (d := day(p["date"])) is not None}.items())
+    grouped = defaultdict(lambda: [0., 0.])
+    for d, amount in flows:
+        if d:
+            grouped[d][amount < 0] += abs(amount)
+    events = sorted(grouped.items())
+    points, factor, index, prev = [], 1., 0, None
+    for d, value in snapshots:
+        if prev is None:
+            if value > 0:
+                prev = (d, value)
+                points.append({"date": d.isoformat(), "value": 0.})
+            continue
+        start, beginning = prev
+        elapsed = (d - start).days
+        net = weighted = 0.
+        while index < len(events) and events[index][0] <= d:
+            e, (entered, exited) = events[index]
+            if e > start:
+                net += entered - exited
+                after = (d - e).days
+                weighted += entered * min(1., (after + 1) / elapsed) - exited * after / elapsed
+            index += 1
+        den = beginning + weighted
+        if den <= 1e-8 or value < 0: return None, points
+        multiplier = 1 + (value - beginning - net) / den
+        if multiplier < 0 or not math.isfinite(factor * multiplier): return None, points
+        factor *= multiplier
+        points.append({"date": d.isoformat(), "value": (factor - 1) * 100})
+        prev = (d, value)
+        if value <= 1e-8 and d != snapshots[-1][0]: return None, points
+    return ((factor - 1) * 100 if len(points) > 1 else None), points
+
+
+def ledger(scope, positions, accounts, trades, history, as_of, realized_by_account):
+    deposits = withdrawals = opening = dividends = fees = standalone = 0.
+    flows = []
+    for t in trades:
+        d, n, kind, a = day(t["date"]), t["amount"], t["type"], t["account"]
+        f, to = t["from"], t["to"]
+        signed = 0.
+        if kind == "deposit" and (to or a) in scope:
+            signed = n
+        elif kind == "withdrawal" and (f or a) in scope:
+            signed = -n
+        elif kind == "transfer" and ((f in scope) != (to in scope)):
+            signed = n if to in scope else -n
+        elif kind == "opening_cash" and a in scope:
+            opening += n
+            flows.append((d, n))
+        elif kind == "opening_position" and a in scope:
+            cost = (t["quantity"] or 0.) * (t["price"] or 0.)
+            opening += cost
+            flows.append((d, cost))
+        elif a in scope:
+            fees += abs(t["fees"])
+            if kind == "dividend":
+                dividends += n
+            if kind == "fee":
+                standalone += abs(n)
+        if signed:
+            deposits += max(0., signed)
+            withdrawals -= min(0., signed)
+            flows.append((d, signed))
+    value = sum(a["cash"] for a in accounts if a["id"] in scope) + sum(p["quantity"] * p["price"] for p in positions if p["account"] in scope)
+    unrealized = sum(p["quantity"] * (p["price"] - p["average"]) for p in positions if p["account"] in scope)
+    capital = opening + deposits - withdrawals
+    timeweighted, points = twr(history, flows)
+    return dict(deposits=deposits, withdrawals=withdrawals, opening=opening,
+                realized=sum(realized_by_account[a] for a in scope), unrealized=unrealized, dividends=dividends,
+                fees=fees+standalone, standaloneFees=standalone, totalGain=value-capital, capital=capital, value=value,
+                twr=timeweighted, xirr=xirr([(d, -v) for d, v in flows] + [(day(as_of), value)]), flowAdjustedHistory=points)
+
+
+def cycles(trades):
+    positions, results = {}, []
+    realized = defaultdict(float)
+    for t in trades:
+        k, q, p, a, sec = t["type"], t["quantity"] or 0., t["price"] or 0., t["account"], t["security"]
+        if not a or not sec or q <= 0 or k not in ("opening_position", "buy", "sell"):
+            continue
+        key = (a, sec)
+        pos = positions.setdefault(key, dict(quantity=0., average=0., matched=0., proceeds=0., invalid=False))
+        if k != "sell":
+            old_q = pos["quantity"]
+            pos["quantity"] += q
+            pos["average"] = (pos["average"]*old_q + p*q + (abs(t["fees"]) if k == "buy" else 0.)) / pos["quantity"]
+        elif q <= pos["quantity"] + 1e-7:
+            cost = pos["average"] * q
+            proceeds = p*q - abs(t["fees"])
+            pos["matched"] += cost
+            pos["proceeds"] += proceeds
+            pos["quantity"] -= q
+            realized[a] += proceeds - cost
+            if pos["quantity"] < 1e-7:
+                if not pos["invalid"]:
+                    results.append(dict(id=t["id"], date=t["date"], account=a, security=sec,
+                                        name=t["name"] or "Actif", ticker=t["ticker"] or "",
+                                        cost=pos["matched"], proceeds=pos["proceeds"]))
+                del positions[key]
+        else:
+            pos["invalid"] = True
+    return list(reversed(results)), realized
+
+
+def extras(db, accounts, positions, history, as_of):
+    tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assets = []
+    if "personal_vehicles" in tables:
+        has_exclusions = "personal_vehicle_exclusions" in tables
+        join, inc = (" LEFT JOIN personal_vehicle_exclusions e ON e.vehicle_id=v.id", "e.vehicle_id IS NULL") if has_exclusions else ("", "1")
+        for i, n, v, d, include in db.execute("SELECT v.id,v.name,v.estimated_cents,v.valued_on,"+inc+" FROM personal_vehicles v"+join+" ORDER BY v.name"):
+            assets.append(dict(id=f"v{i}", name=n, kind="Véhicule", date=d, estimate=v/100, debt=0, included=bool(include)))
+    if "personal_properties" in tables:
+        for i, n, v, m, d, include in db.execute("SELECT id,name,estimated_cents,mortgage_cents,valued_on,include_in_net_worth FROM personal_properties ORDER BY name"):
+            assets.append(dict(id=f"p{i}", name=n, kind="Immobilier", date=d, estimate=v/100, debt=m/100, included=bool(include)))
+    keys = ("id","date","type","account","from","to","security","name","ticker","quantity","price","amount","fees")
+    trades = [dict(zip(keys, row)) for row in db.execute("""
+        SELECT t.id,t.date,t.type,t.account_id,t.from_account_id,t.to_account_id,t.security_id,
+        s.name,s.ticker,t.quantity,t.price,t.amount,t.fees
+        FROM transactions t LEFT JOIN securities s ON s.id=t.security_id ORDER BY t.date,t.created_at,t.id
+    """)]
+    closed, realized = cycles(trades)
+    backs = defaultdict(list)
+    if "account_snapshots" in tables:
+        for a, d, value in db.execute("SELECT account_id,date,total_value FROM account_snapshots ORDER BY date"):
+            backs[a].append(dict(date=d, value=value))
+    performance = {"": ledger({a["id"] for a in accounts if a["included"]}, positions, accounts, trades, history, as_of, realized)}
+    performance.update({a["id"]: ledger({a["id"]}, positions, accounts, trades, backs[a["id"]], as_of, realized) for a in accounts})
+    quote_symbols = {}
+    if "price_update_status" in tables:
+        for sec, symbol in db.execute("SELECT security_id,used_symbol FROM price_update_status WHERE provider LIKE 'yahoo%' AND length(used_symbol)>0"):
+            quote_symbols[sec] = symbol
+    for sec, ticker in db.execute("SELECT id,ticker FROM securities"):
+        if re.fullmatch(r"[A-Za-z0-9^_-]+\.[A-Za-z]{1,6}|\^?[A-Z0-9]{1,12}-EUR", ticker):
+            quote_symbols.setdefault(sec, ticker)
+    return dict(assets=assets, trades=list(reversed(trades)), closed=closed,
+                accountHistory=dict(backs), performance=performance, quoteSymbols=quote_symbols)
