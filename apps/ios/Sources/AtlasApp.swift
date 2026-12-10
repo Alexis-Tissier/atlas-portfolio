@@ -1,8 +1,15 @@
+import BackgroundTasks
 import SwiftUI
 import UniformTypeIdentifiers
 
 @main struct AtlasMobileApp: App {
-    var body: some Scene { WindowGroup { AtlasRoot().tint(AtlasTheme.brand) } }
+    var body: some Scene {
+        WindowGroup { AtlasRoot().tint(AtlasTheme.brand) }
+            .backgroundTask(.appRefresh(AtlasFileSync.identifier)) {
+                _ = await AtlasFileSync.shared.check()
+                await AtlasFileSync.shared.scheduleIfPossible()
+            }
+    }
 }
 
 struct AtlasRoot: View {
@@ -10,6 +17,15 @@ struct AtlasRoot: View {
     @State private var demo = true
     @State private var hidden = false
     @State private var importing = false
+    @State private var importingFolder = false
+    @State private var filename = "Atlas-Perso.atlasenc"
+    @State private var followSource: AtlasSyncSource?
+    @State private var importedSource: AtlasSyncSource?
+    @State private var refreshing = false
+    @State private var syncNote = ""
+    // Only while the app is unlocked and active. Never persisted or sent to the background task.
+    @State private var sessionPhrase = ""
+    @State private var hasCandidate = false
     @State private var pending: Data?
     @State private var password = ""
     @State private var error = ""
@@ -43,6 +59,17 @@ struct AtlasRoot: View {
         }
         .onAppear { hasLocal = ((try? LocalVault().read()) ?? nil) != nil }
         .onChange(of: phase) { _, next in if next == .background { lock() } }
+        .task(id: phase) {
+            guard phase == .active else { return }
+            followSource = await AtlasFileSync.shared.source()
+            await AtlasFileSync.shared.scheduleIfPossible()
+            await syncNow(showUnchanged: false)
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: UInt64(AtlasFileSync.interval * 1_000_000_000)) }
+                catch { break }
+                await syncNow(showUnchanged: false)
+            }
+        }
     }
 
     private var syncForm: some View {
@@ -51,17 +78,17 @@ struct AtlasRoot: View {
                 LabeledContent("Mode", value: demo ? "Démonstration" : "Copie locale")
                 if !demo { LabeledContent("Export", value: String(snapshot.created.prefix(10))) }
                 if !demo && snapshot.extras == nil { Text("Ancien export : refais une copie pour récupérer le journal, les biens et les performances détaillées.").font(.footnote) }
-                Button("Importer depuis Fichiers / iCloud Drive") { importing = true }.accessibilityIdentifier("atlasFileImport")
+                Button("Importer depuis Fichiers / iCloud Drive") { importingFolder = false; importing = true }.accessibilityIdentifier("atlasFileImport")
                 if hasLocal {
                     Button("Déverrouiller la dernière copie") {
-                        do { pending = try LocalVault().read(); isLocalUnlock = true; error = "" }
+                        do { pending = try LocalVault().read(); importedSource = nil; isLocalUnlock = true; error = "" }
                         catch { self.error = error.localizedDescription }
                     }
                 }
                 if pending != nil {
                     SecureField("Phrase secrète", text: $password).textContentType(.password)
                     Button("Déchiffrer et ouvrir") { unlock() }.disabled(password.isEmpty)
-                    Button("Annuler", role: .cancel) { pending = nil; password = ""; error = "" }
+                    Button("Annuler", role: .cancel) { pending = nil; importedSource = nil; password = ""; error = "" }
                 }
                 if !error.isEmpty { Text(error).font(.footnote).foregroundStyle(.red) }
             }
@@ -69,41 +96,152 @@ struct AtlasRoot: View {
                 Toggle("Masquer les montants", isOn: $hidden)
                 Button("Verrouiller les données") { lock() }
                 if hasLocal { Button("Effacer la copie iPhone", role: .destructive) { resetting = true } }
-            } header: { Text("Confidentialité") } footer: { Text("Import manuel et chiffré. L’iPhone ne modifie pas la base Windows.") }
+            } header: { Text("Confidentialité") } footer: { Text("L’iPhone ne modifie ni le fichier iCloud ni la base Windows.") }
+            Section {
+                if let followSource {
+                    LabeledContent("Fichier suivi", value: followSource.filename)
+                    if refreshing { ProgressView("Vérification en cours…") }
+                    else { Button("Vérifier maintenant") { Task { await syncNow(showUnchanged: true) } } }
+                    Button("Arrêter le suivi", role: .destructive) {
+                        Task {
+                            await AtlasFileSync.shared.stop()
+                            followSource = nil; hasCandidate = false; syncNote = "Copie locale conservée."
+                        }
+                    }
+                }
+                TextField("Nom du fichier", text: $filename)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button(followSource == nil ? "Choisir un dossier dans Fichiers" : "Changer de dossier") {
+                    importingFolder = true; importing = true
+                }.disabled(!AtlasSyncSource.valid(filename.trimmingCharacters(in: .whitespacesAndNewlines)))
+                if hasCandidate && demo {
+                    if hasLocal { Text("Une copie chiffrée attend ton déverrouillage.").font(.footnote).foregroundStyle(.secondary) }
+                    else {
+                        Button("Ouvrir la copie détectée") {
+                            Task {
+                                pending = await AtlasFileSync.shared.loadCandidate()
+                                importedSource = nil; isLocalUnlock = false; error = ""
+                            }
+                        }
+                    }
+                }
+                if !syncNote.isEmpty { Text(syncNote).font(.footnote).foregroundStyle(.secondary) }
+            } header: { Text("Suivi du fichier") } footer: {
+                Text("Atlas vérifie à l’ouverture puis toutes les dix minutes quand il est à l’écran. En arrière-plan, iOS choisit quand l’autoriser. Pour suivre un fichier que le PC remplace, choisis son dossier iCloud et garde le même nom.")
+            }
         }.atlasList().navigationTitle("Synchroniser").navigationBarTitleDisplayMode(.inline)
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.data], allowsMultipleSelection: false) { result in
+        .fileImporter(isPresented: $importing, allowedContentTypes: importingFolder ? [.folder] : [.data], allowsMultipleSelection: false) { result in
             do {
                 guard let url = try result.get().first else { return }
-                let access = url.startAccessingSecurityScopedResource()
-                defer { if access { url.stopAccessingSecurityScopedResource() } }
-                let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-                guard size <= AtlasCrypto.maximum else { throw AtlasError.invalid }
-                let bytes = try Data(contentsOf: url)
-                guard bytes.count <= AtlasCrypto.maximum else { throw AtlasError.invalid }
+                if importingFolder {
+                    let source = try AtlasSyncSource.make(from: url, filename: filename.trimmingCharacters(in: .whitespacesAndNewlines))
+                    Task {
+                        do {
+                            try await AtlasFileSync.shared.follow(source)
+                            followSource = source
+                            await AtlasFileSync.shared.scheduleIfPossible()
+                            await syncNow(showUnchanged: false)
+                        } catch { self.error = error.localizedDescription }
+                    }
+                    return
+                }
+                guard url.startAccessingSecurityScopedResource() else { throw AtlasSyncError.access }
+                defer { url.stopAccessingSecurityScopedResource() }
+                let bytes = try AtlasFileSync.readEnvelope(url)
+                importedSource = try? AtlasSyncSource.make(from: url)
                 pending = bytes; isLocalUnlock = false; password = ""; error = ""
             } catch { self.error = error.localizedDescription }
         }.alert("Effacer la copie iPhone ?", isPresented: $resetting) {
             Button("Effacer", role: .destructive) {
-                do { try LocalVault().clear(); lock(); hasLocal = false }
+                do {
+                    try LocalVault().clear(); lock(); hasLocal = false
+                    Task {
+                        await AtlasFileSync.shared.stop()
+                        followSource = nil; hasCandidate = false; syncNote = ""
+                    }
+                }
                 catch { self.error = error.localizedDescription }
             }
             Button("Annuler", role: .cancel) {}
-        } message: { Text("Cette action ne touche ni Atlas Windows ni les fichiers iCloud Drive.") }
+        } message: { Text("La copie locale et le suivi seront retirés de cet iPhone. Ni Atlas Windows ni les fichiers iCloud Drive ne changent.") }
     }
-    private func lock() { snapshot = .demo; demo = true; password = ""; pending = nil; error = ""; isLocalUnlock = false }
+    private func lock() {
+        snapshot = .demo; demo = true; password = ""; sessionPhrase = ""
+        pending = nil; importedSource = nil; error = ""; isLocalUnlock = false
+    }
+
     private func unlock() {
         guard let data = pending else { return }
         do {
-            let next = try AtlasCrypto.decode(data, password: password)
+            let phrase = password
+            let next = try AtlasCrypto.decode(data, password: phrase)
             let vault = try LocalVault()
+            let chosenSource = importedSource
             if !isLocalUnlock {
                 if let old = try vault.read() {
-                    let previous = try AtlasCrypto.decode(old, password: password)
+                    let previous = try AtlasCrypto.decode(old, password: phrase)
                     guard next.created >= previous.created else { throw AtlasError.older }
                 }
                 try vault.write(data)
             }
-            snapshot = next; demo = false; hasLocal = true; pending = nil; password = ""; error = ""; showSync = false; selected = .home
+            snapshot = next; demo = false; hasLocal = true; pending = nil; password = ""
+            sessionPhrase = phrase; importedSource = nil; error = ""; showSync = false; selected = .home
+            Task {
+                // A folder tracks a stable path when the desktop replaces the file atomically.
+                // Keep that folder binding when re-importing its file manually.
+                if let chosenSource {
+                    let current = await AtlasFileSync.shared.source()
+                    if current?.folder != true || current?.filename != chosenSource.filename {
+                        try? await AtlasFileSync.shared.follow(chosenSource, accepted: data)
+                        followSource = await AtlasFileSync.shared.source()
+                    } else { try? await AtlasFileSync.shared.markHandled(data) }
+                    await AtlasFileSync.shared.scheduleIfPossible()
+                }
+                await syncNow(showUnchanged: false)
+            }
         } catch { self.error = error.localizedDescription; password = "" }
+    }
+
+    @MainActor private func syncNow(showUnchanged: Bool) async {
+        guard !refreshing else { return }
+        refreshing = true
+        defer { refreshing = false }
+        let outcome = await AtlasFileSync.shared.check()
+        guard !Task.isCancelled, phase == .active else { return }
+        let candidate = await AtlasFileSync.shared.loadCandidate()
+        guard !Task.isCancelled, phase == .active else { return }
+        hasCandidate = candidate != nil
+        if let candidate, !sessionPhrase.isEmpty, !demo {
+            do {
+                let vault = try LocalVault()
+                if try vault.read() == candidate {
+                    try await AtlasFileSync.shared.markHandled(candidate)
+                    hasCandidate = false
+                    syncNote = "Copie locale à jour."
+                    return
+                }
+                let next = try AtlasCrypto.decode(candidate, password: sessionPhrase)
+                if AtlasCopyUpdate.acceptable(next, after: snapshot) {
+                    try vault.write(candidate)
+                    snapshot = next
+                    hasLocal = true
+                    syncNote = "Nouvelle copie prête sur l’iPhone."
+                } else {
+                    syncNote = "Ce fichier n’est pas plus récent. La copie locale a été conservée."
+                }
+                try await AtlasFileSync.shared.markHandled(candidate)
+                hasCandidate = false
+                return
+            } catch {
+                syncNote = "Impossible d’ouvrir la nouvelle copie avec cette phrase. La copie locale a été conservée."
+                return
+            }
+        }
+        switch outcome {
+        case .unavailable(let explanation): syncNote = explanation
+        case .staged: syncNote = "Copie chiffrée détectée."
+        case .unchanged: if showUnchanged { syncNote = "Pas de nouvelle copie détectée." }
+        case .notConfigured: break
+        }
     }
 }

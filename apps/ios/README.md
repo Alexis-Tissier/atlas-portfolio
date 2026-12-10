@@ -1,4 +1,4 @@
-# Atlas iPhone · version de travail 0.0.3
+# Atlas iPhone · version de travail 0.0.4
 
 Application native SwiftUI pour iOS 17 et ultérieur. Les cinq onglets sont Accueil,
 Positions, Transactions, Performance et Budget. Le bouton de synchronisation se
@@ -43,7 +43,16 @@ seul le symbole public est envoyé au fournisseur, sans position ni compte.
   Ils ne reconstituent pas les jours ou cotations manquants de Windows.
 - Budget : dépenses, revenus, bilan avant/après investissements, catégories, journal.
   L’import de relevés et la modification des catégories restent sur le PC.
-- Import manuel, lecture seule. Pas d’écriture de Windows depuis l’iPhone.
+- Lecture seule. Pas d’écriture dans Windows depuis l’iPhone.
+- Suivi d’un export iCloud : ouvrir **Accueil → Synchroniser**, conserver le
+  même nom de fichier et sélectionner son dossier via Fichiers. Atlas peut aussi
+  mémoriser le fichier importé, mais le dossier est recommandé si le fichier est
+  remplacé atomiquement sous le même nom. Vérification immédiate au premier
+  plan, puis toutes les dix minutes tant que l’app est active. Les tentatives
+  d’arrière-plan sont opportunistes, jamais cadencées à la minute par iOS.
+  Le téléchargement est gardé chiffré, puis vérifié au déverrouillage. Un échec ou
+  un ancien export ne remplace jamais la dernière copie authentifiée. La phrase
+  ne reste en mémoire que pendant la session déverrouillée.
 
 Le prototype doit être signé localement (AltStore Classic ou équivalent).
 La compilation, la navigation et l’écran peuvent être vérifiés via le workflow
