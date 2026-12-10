@@ -1,5 +1,6 @@
 import {useEffect,useMemo,useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
+import InfoHelp from "./InfoHelp";
 import type {DbAccount} from "./lib/tauriApi";
 import {isLivretA,type Budget} from "./core/budget";
 type Link={source:string;current_id:string;savings_id:string;cutoff:string;current_cents:number;savings_cents:number};
@@ -31,7 +32,7 @@ export default function BudgetLinkPanel({budget,accounts,isPrivacyMode,onAccount
  const routes=[...new Set(budget.operations.filter(o=>o.account===(l?.source||source||names[0])&&isLivretA(o)).map(o=>o.merchant))];
  return <>
  <article className="card budget-panel">
-  <h2>Rapprochement bancaire</h2><p className="muted">L’historique du Budget reste indépendant. Seuls les nouveaux mouvements après une date de référence peuvent modifier les soldes Atlas, en une validation groupée. Les versements au Livret A diminuent le compte courant et augmentent le Livret A ; les retraits font l’inverse.</p>
+  <h2>Rapprochement bancaire</h2><p className="muted">Seuls les mouvements après la date de référence peuvent modifier les soldes, après validation.</p><InfoHelp label="Fonctionnement du rapprochement bancaire">L’historique du Budget reste indépendant. Les versements au Livret A diminuent le compte courant et augmentent le Livret A ; les retraits font l’inverse.</InfoHelp>
   {status?.demo&&<p className="budget-empty">Mode démo : aucune base réelle. La liaison et la mise à jour des soldes sont réservées à l’application Windows.</p>}
   {error&&<p role="alert" className="form-error">{error}</p>}{message&&<p role="status" className="form-success">{message}</p>}
   {!status?<p className="muted">Lecture de la liaison locale…</p>:(!l||configure)&&<>
@@ -48,6 +49,6 @@ export default function BudgetLinkPanel({budget,accounts,isPrivacyMode,onAccount
    <div className="budget-actions"><button className="primary-action" disabled={busy||!p?.count||!!p.blocked} onClick={()=>void sync()}>Confirmer la mise à jour des soldes</button><button className="secondary-action" disabled={busy} onClick={()=>void refresh()}>Actualiser</button><button className="secondary-action" disabled={busy} onClick={()=>{setConfigure(true);setSource(l.source);setCurrentId(l.current_id);setSavingsId(l.savings_id);setCutoff("");setChecked(false);}}>Nouvelle date de référence</button></div>
   </>}
  </article>
- <article className="card budget-panel"><h2>Libellés associés au Livret A</h2><p className="muted">Correspondances exactes apprises depuis les opérations portant la contrepartie Livret A, ainsi que les libellés mentionnant explicitement le Livret A. Les autres virements ne modifient pas le Livret A ; aucun compte d’investissement n’est modifié.</p>{routes.length?<div className="budget-tags">{routes.map(r=><span key={r}>{isPrivacyMode?"••••":r}</span>)}</div>:<p className="budget-empty">Aucune correspondance importée. Utilise le fichier d’historique préparé avec la colonne Compte contrepartie.</p>}</article>
+ <article className="card budget-panel"><h2>Libellés associés au Livret A</h2><InfoHelp label="Comment les libellés Livret A sont reconnus">Atlas reconnaît les libellés associés à une contrepartie Livret A et ceux qui le mentionnent explicitement. Les autres virements ne modifient pas le Livret A ; aucun compte d’investissement n’est modifié.</InfoHelp>{routes.length?<div className="budget-tags">{routes.map(r=><span key={r}>{isPrivacyMode?"••••":r}</span>)}</div>:<p className="budget-empty">Aucune correspondance importée. Utilise le fichier d’historique préparé avec la colonne Compte contrepartie.</p>}</article>
  </>;
 }

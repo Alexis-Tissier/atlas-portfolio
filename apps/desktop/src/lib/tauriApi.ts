@@ -127,6 +127,9 @@ export type OnlineAssetSearchResult = {
 export type OnlineAssetHistoryPoint = {
   timestamp: number;
   close: number;
+  open?: number | null;
+  high?: number | null;
+  low?: number | null;
 };
 
 export type OnlineAssetHistory = {
@@ -135,6 +138,7 @@ export type OnlineAssetHistory = {
   source: string;
   used_symbol: string;
   current_price: number;
+  exchange_timezone?: string | null;
   points: OnlineAssetHistoryPoint[];
 };
 

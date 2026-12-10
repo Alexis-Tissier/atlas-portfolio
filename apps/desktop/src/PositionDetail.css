@@ -1,0 +1,36 @@
+.position-detail-trigger { padding: 3px 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit; font-weight: 650; }
+.position-detail-trigger:hover, .position-detail-trigger:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
+.asset-detail { box-sizing: border-box; width: min(940px, calc(100vw - 28px)); max-height: 92vh; overflow-y: auto; margin: auto; padding: 22px; border: 1px solid #d5deeb; border-radius: 16px; background: #fff; color: #172941; }
+.app-shell.dark .asset-detail { background: #182334; color: #e6edf7; border-color: #3e5069; }
+.asset-detail::backdrop { background: rgb(5 13 29 / 54%); }
+.asset-detail-header, .asset-detail-toolbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.asset-detail-header h2, .asset-detail-toolbar h3 { margin: 0; }
+.asset-detail-header p { margin: 5px 0 0; }
+.asset-detail section { margin-top: 20px; }
+.asset-detail h3 { margin-bottom: 10px; }
+.asset-detail-market { min-height: 105px; }
+.asset-detail-toolbar { align-items: center; flex-wrap: wrap; }
+.asset-candles svg { display: block; width: 100%; height: auto; min-height: 130px; }
+.asset-candles svg text { fill: currentColor; font-family: inherit; font-size: 11px; opacity: .8; }
+.asset-candle-grid { stroke: currentColor; opacity: .14; }
+.asset-candle-crosshair { stroke: currentColor; opacity: .35; stroke-dasharray: 4 3; }
+.asset-candle-up { fill: #159772; stroke: #159772; }
+.asset-candle-down { fill: #d34b60; stroke: #d34b60; }
+.asset-marker-buy { fill: #2563eb; stroke: #fff; stroke-width: 1px; }
+.asset-marker-sell { fill: #c06b0d; stroke: #fff; stroke-width: 1px; }
+.asset-buy-label { color: #3165cd; }
+.asset-sell-label { color: #a45b10; margin-left: 4px; }
+.app-shell.dark .asset-buy-label { color: #88adff; }
+.app-shell.dark .asset-sell-label { color: #ffba67; }
+.asset-candle-readout { display: flex; flex-wrap: wrap; gap: 5px 12px; font-size: 12px; padding: 5px 0; }
+.asset-chart-details { margin: 6px 0 0; font-size: 12px; }
+.asset-detail-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 9px; margin: 0; }
+.asset-detail-stats > div { padding: 8px; border: 1px solid rgb(128 145 168 / 35%); border-radius: 8px; }
+.asset-detail-stats dt { font-size: 12px; opacity: .8; }
+.asset-detail-stats dd { margin: 4px 0 0; font-weight: 650; }
+.asset-trades-scroll { max-height: 230px; overflow: auto; }
+.asset-candle-cost { stroke: #8b5ace; stroke-dasharray: 6 3; }
+.asset-candles svg .asset-candle-cost-label { fill: #7748b7; opacity: 1; }
+.app-shell.dark .asset-candles svg .asset-candle-cost-label { fill: #d3b2fb; }
+.asset-candles svg:focus-visible { outline: 2px solid #6c8fdb; outline-offset: 3px; border-radius: 4px; }
+.asset-detail > section:last-child { padding-bottom: 5px; }

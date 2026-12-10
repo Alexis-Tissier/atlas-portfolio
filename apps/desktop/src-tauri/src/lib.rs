@@ -135,6 +135,9 @@ struct OnlineAssetSearchResult {
 struct OnlineAssetHistoryPoint {
     timestamp: i64,
     close: f64,
+    open: Option<f64>,
+    high: Option<f64>,
+    low: Option<f64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -144,6 +147,7 @@ struct OnlineAssetHistory {
     source: String,
     used_symbol: String,
     current_price: f64,
+    exchange_timezone: Option<String>,
     points: Vec<OnlineAssetHistoryPoint>,
     #[serde(skip)]
     splits: Vec<(i64,f64)>,
@@ -892,6 +896,23 @@ fn yahoo_history_range(period: &str) -> (&'static str, &'static str) {
     }
 }
 
+fn read_yahoo_history_points(timestamps: &[Value], quote: &Value) -> Vec<OnlineAssetHistoryPoint> {
+    timestamps.iter().enumerate().filter_map(|(index, timestamp)| {
+        let read = |key| quote.get(key)
+            .and_then(Value::as_array)
+            .and_then(|values| values.get(index))
+            .and_then(Value::as_f64)
+            .filter(|price| price.is_finite() && *price > 0.0);
+        Some(OnlineAssetHistoryPoint {
+            timestamp: timestamp.as_i64()?,
+            open: read("open"),
+            high: read("high"),
+            low: read("low"),
+            close: read("close")?,
+        })
+    }).collect()
+}
+
 fn fetch_history_from_yahoo_symbol(
     symbol: &str,
     period: &str,
@@ -955,30 +976,13 @@ fn fetch_history_from_yahoo_symbol(
         .and_then(Value::as_array)
         .ok_or_else(|| "Yahoo Finance n'a pas renvoyé de dates historiques.".to_string())?;
 
-    let close_values = result
+    let quote = result
         .get("indicators")
         .and_then(|indicators| indicators.get("quote"))
         .and_then(Value::as_array)
         .and_then(|quotes| quotes.first())
-        .and_then(|quote| quote.get("close"))
-        .and_then(Value::as_array)
         .ok_or_else(|| "Yahoo Finance n'a pas renvoyé de cours historiques.".to_string())?;
-
-    let mut points = Vec::new();
-
-    for (timestamp_value, close_value) in timestamps.iter().zip(close_values.iter()) {
-        let Some(timestamp) = timestamp_value.as_i64() else {
-            continue;
-        };
-
-        let Some(close) = close_value.as_f64() else {
-            continue;
-        };
-
-        if close > 0.0 {
-            points.push(OnlineAssetHistoryPoint { timestamp, close });
-        }
-    }
+    let points = read_yahoo_history_points(timestamps, quote);
 
     if points.is_empty() {
         return Err("Yahoo Finance n'a renvoyé aucun point historique exploitable.".to_string());
@@ -998,6 +1002,10 @@ fn fetch_history_from_yahoo_symbol(
         source: "yahoo".to_string(),
         used_symbol: symbol.to_string(),
         current_price,
+        exchange_timezone: result.get("meta")
+            .and_then(|meta| meta.get("exchangeTimezoneName"))
+            .and_then(Value::as_str)
+            .map(str::to_owned),
         points,
         splits: result.get("events").and_then(|v|v.get("splits")).and_then(Value::as_object).map(|events|events.values().filter_map(|v| {
             let time=v.get("date")?.as_i64()?;
@@ -1295,6 +1303,117 @@ fn delete_personal_vehicle(id: i64) -> Result<Vec<PersonalVehicle>, String> {
     let vehicles = read_personal_vehicles(&tx)?;
     tx.commit().map_err(|e| e.to_string())?;
     Ok(vehicles)
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct PersonalPropertyInput {
+    name: String,
+    estimated_cents: i64,
+    mortgage_cents: i64,
+}
+
+#[derive(Debug, Serialize)]
+struct PersonalProperty {
+    id: i64,
+    #[serde(flatten)]
+    input: PersonalPropertyInput,
+    valued_on: String,
+    include_in_net_worth: bool,
+}
+
+fn ensure_personal_properties(c: &Connection) -> Result<(), String> {
+    c.execute_batch(
+        "CREATE TABLE IF NOT EXISTS personal_properties (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL CHECK(length(trim(name)) BETWEEN 1 AND 100),
+            estimated_cents INTEGER NOT NULL CHECK(estimated_cents BETWEEN 0 AND 100000000000),
+            mortgage_cents INTEGER NOT NULL CHECK(mortgage_cents BETWEEN 0 AND 100000000000),
+            valued_on TEXT NOT NULL DEFAULT (date('now','localtime')),
+            include_in_net_worth INTEGER NOT NULL DEFAULT 1 CHECK(include_in_net_worth IN (0, 1))
+        );",
+    ).map_err(|error| error.to_string())
+}
+
+fn read_personal_properties(c: &Connection) -> Result<Vec<PersonalProperty>, String> {
+    let mut statement = c.prepare(
+        "SELECT id, name, estimated_cents, mortgage_cents, valued_on, include_in_net_worth
+         FROM personal_properties ORDER BY name COLLATE NOCASE, id",
+    ).map_err(|error| error.to_string())?;
+    let rows = statement.query_map([], |row| Ok(PersonalProperty {
+        id: row.get(0)?,
+        input: PersonalPropertyInput {
+            name: row.get(1)?,
+            estimated_cents: row.get(2)?,
+            mortgage_cents: row.get(3)?,
+        },
+        valued_on: row.get(4)?,
+        include_in_net_worth: row.get(5)?,
+    })).map_err(|error| error.to_string())?;
+    rows.collect::<Result<_, _>>().map_err(|error| error.to_string())
+}
+
+fn check_property_change(affected: rusqlite::Result<usize>) -> Result<(), String> {
+    if affected.map_err(|error| error.to_string())? != 1 {
+        return Err("Bien immobilier introuvable.".into());
+    }
+    Ok(())
+}
+
+fn write_personal_property(c: &Connection, id: Option<i64>, input: PersonalPropertyInput) -> Result<(), String> {
+    let name = input.name.trim();
+    let valid_amount = |cents| (0..=100_000_000_000).contains(&cents);
+    if name.is_empty() || name.chars().count() > 100 ||
+        !valid_amount(input.estimated_cents) || !valid_amount(input.mortgage_cents) {
+        return Err("Nom ou montant du bien immobilier invalide.".into());
+    }
+    check_property_change(match id {
+        Some(id) => c.execute(
+            "UPDATE personal_properties SET name=?1, estimated_cents=?2, mortgage_cents=?3,
+             valued_on=date('now','localtime') WHERE id=?4",
+            params![name, input.estimated_cents, input.mortgage_cents, id],
+        ),
+        None => c.execute(
+            "INSERT INTO personal_properties(name, estimated_cents, mortgage_cents) VALUES (?1, ?2, ?3)",
+            params![name, input.estimated_cents, input.mortgage_cents],
+        ),
+    })
+}
+
+fn change_personal_properties(change: impl FnOnce(&Connection) -> Result<(), String>) -> Result<Vec<PersonalProperty>, String> {
+    let mut c = open_database()?;
+    ensure_personal_properties(&c)?;
+    let tx = c.transaction().map_err(|error| error.to_string())?;
+    change(&tx)?;
+    let properties = read_personal_properties(&tx)?;
+    tx.commit().map_err(|error| error.to_string())?;
+    Ok(properties)
+}
+
+#[tauri::command]
+fn get_personal_properties() -> Result<Vec<PersonalProperty>, String> {
+    let c = open_database()?;
+    ensure_personal_properties(&c)?;
+    read_personal_properties(&c)
+}
+
+#[tauri::command]
+fn save_personal_property(id: Option<i64>, input: PersonalPropertyInput) -> Result<Vec<PersonalProperty>, String> {
+    change_personal_properties(|c| write_personal_property(c, id, input))
+}
+
+#[tauri::command]
+fn set_personal_property_inclusion(id: i64, included: bool) -> Result<Vec<PersonalProperty>, String> {
+    change_personal_properties(|c| check_property_change(c.execute(
+        "UPDATE personal_properties SET include_in_net_worth=?1 WHERE id=?2",
+        params![included, id],
+    )))
+}
+
+#[tauri::command]
+fn delete_personal_property(id: i64) -> Result<Vec<PersonalProperty>, String> {
+    change_personal_properties(|c| check_property_change(c.execute(
+        "DELETE FROM personal_properties WHERE id=?1", [id],
+    )))
 }
 
 // Budget is an independent local ledger. No investment transaction is generated.
@@ -3469,7 +3588,16 @@ fn lookup_online_asset_quote(symbol: String) -> Result<OnlineAssetQuote, String>
 }
 
 #[tauri::command]
-fn lookup_online_asset_history(
+async fn lookup_online_asset_history(
+    symbol: String,
+    period: String,
+) -> Result<OnlineAssetHistory, String> {
+    tauri::async_runtime::spawn_blocking(move || lookup_online_asset_history_sync(symbol, period))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+fn lookup_online_asset_history_sync(
     symbol: String,
     period: String,
 ) -> Result<OnlineAssetHistory, String> {
@@ -3521,7 +3649,7 @@ fn backfill_history() -> Result<HistoryBackfillSummary,String> {
     let mut summary=HistoryBackfillSummary{assets:0,imported:0,errors:Vec::new()};
     let mut fx_history=None;
     for (id,name,ticker,_currency,start) in securities {
-        let result=lookup_online_asset_history(ticker.clone(),"BACKFILL".into());
+        let result=lookup_online_asset_history_sync(ticker.clone(),"BACKFILL".into());
         let history=match result {Ok(h)=>h,Err(e)=>{summary.errors.push(format!("{name} : {e}"));continue;}};
         let usd=history.currency=="USD";
         if !usd && history.currency!="EUR" {
@@ -5544,6 +5672,10 @@ pub fn run() {
             save_personal_vehicle,
             delete_personal_vehicle,
             set_personal_vehicle_inclusion,
+            get_personal_properties,
+            save_personal_property,
+            set_personal_property_inclusion,
+            delete_personal_property,
             get_budget_state,
             save_budget_state,
             get_budget_link,
@@ -5570,6 +5702,50 @@ pub fn run() {
 #[cfg(test)]
 mod signature_history_tests {
     use super::*;
+    #[test]
+    fn yahoo_history_keeps_true_ohlc_and_missing_values_separate() {
+        let quote = serde_json::json!({
+            "open":[10.0, null, 12.0], "high":[12.0, 13.0, 14.0],
+            "low":[9.0, 10.0, 11.0], "close":[11.0, 12.0, null]
+        });
+        let dates = vec![Value::from(1i64), Value::from(2i64), Value::from(3i64)];
+        let points = read_yahoo_history_points(&dates, &quote);
+        assert_eq!(points.len(), 2);
+        let first = &points[0];
+        assert_eq!((first.timestamp, first.open, first.high, first.low, first.close),
+            (1, Some(10.0), Some(12.0), Some(9.0), 11.0));
+        assert_eq!(points[1].open, None);
+    }
+
+    #[test]
+    fn personal_property_roundtrip_is_independent_from_vehicles() {
+        let c = Connection::open_in_memory().unwrap();
+        ensure_personal_vehicles(&c).unwrap();
+        ensure_personal_properties(&c).unwrap();
+        assert!(read_personal_properties(&c).unwrap().is_empty());
+        write_personal_vehicle(&c, None, PersonalVehicleInput {
+            name: "Véhicule test".into(), purchase_cents: None, estimated_cents: 340_000,
+        }).unwrap();
+        let input = |mortgage_cents| PersonalPropertyInput {
+            name: "  Maison test  ".into(), estimated_cents: 21_500_001, mortgage_cents,
+        };
+        write_personal_property(&c, None, input(14_000_000)).unwrap();
+        let entry = read_personal_properties(&c).unwrap().pop().unwrap();
+        assert_eq!(entry.input.name, "Maison test");
+        assert!(entry.include_in_net_worth);
+        let id = entry.id;
+        check_property_change(c.execute("UPDATE personal_properties SET include_in_net_worth=0 WHERE id=?1", [id])).unwrap();
+        write_personal_property(&c, Some(id), input(22_000_000)).unwrap();
+        let updated = read_personal_properties(&c).unwrap().pop().unwrap();
+        assert_eq!(updated.input.mortgage_cents, 22_000_000);
+        assert!(!updated.include_in_net_worth);
+        assert!(write_personal_property(&c, Some(id), input(-1)).is_err());
+        assert!(write_personal_property(&c, Some(id + 1), input(0)).is_err());
+        check_property_change(c.execute("DELETE FROM personal_properties WHERE id=?1", [id])).unwrap();
+        assert!(read_personal_properties(&c).unwrap().is_empty());
+        assert_eq!(read_personal_vehicles(&c).unwrap()[0].estimated_cents, 340_000);
+    }
+
     #[test]
     fn personal_vehicles_create_revalue_remove_without_ledger_entries() {
         let c = Connection::open_in_memory().unwrap();

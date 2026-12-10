@@ -1,4 +1,4 @@
-import type { Vehicle, VehicleInput } from "../src/core/personalAssets";
+import type { PersonalProperty, PropertyInput, Vehicle, VehicleInput } from "../src/core/personalAssets";
 
 type InvokeArgs = Record<string, any> | undefined;
 
@@ -127,24 +127,46 @@ function dashboardFor(accountIds?: string[]) {
 
 function marketHistory(symbol: string, period: string) {
   const base = symbol.toUpperCase().includes("BTC") ? 47000 : symbol.toUpperCase().includes("MC") ? 430 : 180;
-  const count = period === "1M" ? 24 : period === "6M" ? 36 : period === "1A" ? 52 : 72;
-  const now = Math.floor(Date.now() / 1000);
+  const count = period === "1M" ? 31 : period === "6M" ? 183 : period === "1A" ? 365 : 500;
+  const now = Math.floor(Date.now() / 86400000) * 86400 + 12 * 3600;
+  let previousClose = base * .84;
   const points = Array.from({ length: count }, (_, index) => {
     const trend = base * (0.86 + index / count * 0.18);
     const wave = Math.sin(index * 0.72) * base * 0.025 + Math.sin(index * 0.19) * base * 0.016;
-    return { timestamp: now - (count - index) * 86400 * 5, close: round2(trend + wave) };
+    const close = round2(trend + wave);
+    const open = previousClose;
+    previousClose = close;
+    return { timestamp: now - (count - 1 - index) * 86400, open, close,
+      high: round2(Math.max(open, close) + .008 * base), low: round2(Math.min(open, close) - .008 * base) };
   });
-  return { symbol, currency: "EUR", source: "demo", used_symbol: symbol, current_price: points.at(-1)?.close ?? base, points };
+  return { symbol, currency: "EUR", source: "demo", used_symbol: symbol, exchange_timezone: "Europe/Paris", current_price: points.at(-1)?.close ?? base, points };
 }
 
 let demoBudget:unknown=null;
 let demoVehicles: Vehicle[] = [];
 let nextVehicleId = 1;
+let demoProperties: PersonalProperty[] = [];
+let nextPropertyId = 1;
 
 export async function invoke<T>(command: string, args?: InvokeArgs): Promise<T> {
   await new Promise((resolve) => setTimeout(resolve, command.startsWith("get_") ? 35 : 80));
 
   switch (command) {
+    case "get_personal_properties":
+      return demoProperties as T;
+    case "save_personal_property": {
+      const input = args?.input as PropertyInput;
+      const id = (args?.id as number | null) ?? nextPropertyId++;
+      const property = { ...input, id, include_in_net_worth: demoProperties.find((row) => row.id === id)?.include_in_net_worth ?? true, valued_on: new Date().toLocaleDateString("sv-SE") };
+      demoProperties = [...demoProperties.filter((row) => row.id !== id), property];
+      return demoProperties as T;
+    }
+    case "set_personal_property_inclusion":
+      demoProperties = demoProperties.map((row) => row.id === args?.id ? { ...row, include_in_net_worth: Boolean(args?.included) } : row);
+      return demoProperties as T;
+    case "delete_personal_property":
+      demoProperties = demoProperties.filter((row) => row.id !== args?.id);
+      return demoProperties as T;
     case "get_personal_vehicles":
       return demoVehicles as T;
     case "save_personal_vehicle": {

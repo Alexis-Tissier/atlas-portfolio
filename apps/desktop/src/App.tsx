@@ -5,7 +5,10 @@ import "./Signature.css";
 import {favoritesKey,collapsedKey,sanitizeFavorites,moveFavorite,toggleFavorite} from "./core/navigationPreferences";
 import BudgetPage from "./BudgetPage";
 import PersonalAssetsCard from "./PersonalAssetsCard";
-import { vehicleTotal, type Vehicle } from "./core/personalAssets";
+import PositionDetail from "./PositionDetail";
+import InfoHelp from "./InfoHelp";
+import { readPurchaseAccountPreference, resolvePurchaseAccount, savePurchaseAccountPreference } from "./core/purchaseAccountPreference";
+import { personalAssetsTotal, type PersonalProperty, type Vehicle } from "./core/personalAssets";
 import { buildTimeWeightedReturn, buildGainOnContributions } from "./core/timeWeightedReturn";
 import { buildTrades, chronologicalTransactions, summarizeTrades, tradeKey, tradeResult, tradeReturn, type Trade } from "./core/tradeAnalytics";
 import SectorAllocationCard from "./SectorAllocationCard";
@@ -55,7 +58,6 @@ import {
 
 const nav = [
   "Portefeuille",
-  "Aperçu",
   "Positions",
   "Transactions",
   "Répartition",
@@ -812,6 +814,7 @@ function App() {
               ) : null}
             </form>
 
+            {currentPage !== "Performance" ? (
             <div className="portfolio-scope" ref={scopeMenuRef}>
               <button
                 className={
@@ -912,6 +915,7 @@ function App() {
                 </div>
               ) : null}
             </div>
+            ) : null}
 
 <button
               className="theme-toggle topbar-text-toggle"
@@ -979,6 +983,7 @@ function App() {
                 accounts={accounts}
                 transactions={visibleTransactions}
                 positions={visiblePositionsPageRows}
+                securities={securities}
                 positionsError={positionsError}
                 priceUpdateSummary={priceUpdateSummary}
                 isPrivacyMode={isPrivacyMode}
@@ -1014,14 +1019,15 @@ function App() {
 
           {(visitedPages.has("Performance") || currentPage === "Performance") ? (
             <div className="cached-page" hidden={currentPage !== "Performance"}>
-              <MemoPerformancePage
+              <PerformanceScopePanel
+                active={currentPage === "Performance"}
                 historyRecovery={<HistoryRecovery busy={historyBackfillBusy} result={historyBackfillResult} error={historyBackfillError} onRecover={()=>void recoverHistory()} />}
-                accounts={accounts}
+                accounts={managedAccounts}
                 isPrivacyMode={isPrivacyMode}
-                positions={visiblePositionsPageRows}
-                snapshots={chartSnapshots}
-                summary={summary}
-                transactions={visibleTransactions}
+                positions={positionsPageRows}
+                transactions={transactions}
+                loadError={transactionsError ?? positionsError}
+                onRefresh={refreshData}
               />
             </div>
           ) : null}
@@ -1573,13 +1579,19 @@ function DashboardPage({
   const [isAccountManagerOpen, setIsAccountManagerOpen] = useState(false);
 
   const [vehicles, setVehicles] = useState<Vehicle[] | null>(null);
+  const [properties, setProperties] = useState<PersonalProperty[] | null>(null);
   const [vehicleError, setVehicleError] = useState<string | null>(null);
   const reloadVehicles = useCallback(async () => {
     setVehicleError(null);
     try {
-      setVehicles(await invoke<Vehicle[]>("get_personal_vehicles"));
+      const [nextVehicles, nextProperties] = await Promise.all([
+        invoke<Vehicle[]>("get_personal_vehicles"),
+        invoke<PersonalProperty[]>("get_personal_properties"),
+      ]);
+      setVehicles(nextVehicles);
+      setProperties(nextProperties);
     } catch (error) {
-      setVehicleError("Impossible de charger les véhicules : " + String(error));
+      setVehicleError("Impossible de charger les biens personnels : " + String(error));
     }
   }, []);
   useEffect(() => { void reloadVehicles(); }, [reloadVehicles]);
@@ -1596,7 +1608,7 @@ function DashboardPage({
           <article className="card total-card">
             <div>
               <p className="label">Patrimoine total</p>
-              <p className="big-number">{vehicles === null || databaseError ? "—" : displayEuro(summary.total + vehicleTotal(vehicles), isPrivacyMode)}</p>
+              <p className="big-number">{vehicles === null || properties === null || databaseError ? "—" : displayEuro(summary.total + personalAssetsTotal(vehicles, properties), isPrivacyMode)}</p>
               <p className="muted">Patrimoine financier : {displayEuro(summary.total, isPrivacyMode)}</p>
               <p className="positive">
                 {displayEuro(summary.performance_amount, isPrivacyMode)} ({formatSignedPercent(summary.performance_percent)}) <span>depuis le début</span>
@@ -1775,9 +1787,11 @@ function DashboardPage({
 
           <PersonalAssetsCard
             vehicles={vehicles}
+            properties={properties}
             error={vehicleError}
             onReload={reloadVehicles}
             onChange={setVehicles}
+            onPropertiesChange={setProperties}
             money={(value) => displayEuro(value, isPrivacyMode)}
             isPrivacyMode={isPrivacyMode}
           />
@@ -2782,7 +2796,6 @@ function ForecastPage({
       <div className="forecast-layout">
         <article className="card forecast-settings-card">
           <h2>Hypothèses</h2>
-          <p className="muted">Modifiez les paramètres pour voir l’effet des apports et du rendement dans le temps.</p>
 
           <div className="forecast-input-grid">
             <label>
@@ -3454,7 +3467,6 @@ function AllocationPage({
       <div className="allocation-dashboard-grid">
         <article className="card allocation-analysis-card">
           <h2>Répartition par classe</h2>
-          <p className="muted">Poids réel des grandes poches du portefeuille.</p>
 
           <div className="allocation-analysis-row">
             <div className="allocation-large-donut" style={{ background: classDonut }} />
@@ -3481,7 +3493,6 @@ function AllocationPage({
 
         <article className="card allocation-analysis-card">
           <h2>Répartition par compte</h2>
-          <p className="muted">Poids de chaque compte ou enveloppe.</p>
 
           <div className="allocation-analysis-row">
             <div className="allocation-large-donut" style={{ background: accountDonut }} />
@@ -4208,6 +4219,79 @@ function buildDetailedPerformanceLedger(
   };
 }
 
+const ALL_PERFORMANCE_ACCOUNTS = "";
+
+function PerformanceScopePanel({
+  active, accounts, historyRecovery, isPrivacyMode, positions, transactions, loadError, onRefresh,
+}: {
+  active: boolean;
+  accounts: DbAccount[];
+  historyRecovery: React.ReactNode;
+  isPrivacyMode: boolean;
+  positions: PositionPageRow[];
+  transactions: DbTransaction[];
+  loadError: string | null;
+  onRefresh: () => Promise<void>;
+}) {
+  const [pickedAccount, setPickedAccount] = useState(ALL_PERFORMANCE_ACCOUNTS);
+  const [retry, setRetry] = useState(0);
+  const [view, setView] = useState<
+    { key: string; data: DashboardData; error?: never } |
+    { key: string; error: string; data?: never } | null
+  >(null);
+  const selectedAccount = accounts.some((account) => account.id === pickedAccount)
+    ? pickedAccount : ALL_PERFORMANCE_ACCOUNTS;
+  const accountIds = useMemo(
+    () => selectedAccount ? [selectedAccount] : accounts.map((account) => account.id),
+    [accounts, selectedAccount],
+  );
+  const scopeKey = JSON.stringify(accountIds);
+  useEffect(() => {
+    if (!active || !accountIds.length) return;
+    let cancelled = false;
+    setView(null);
+    void getScopedDashboardData(accountIds).then(
+      (data) => { if (!cancelled) setView({ key: scopeKey, data }); },
+      (error: unknown) => { if (!cancelled) setView({ key: scopeKey, error: String(error) }); },
+    );
+    return () => { cancelled = true; };
+  }, [active, accountIds, scopeKey, transactions, positions, retry]);
+
+  const result = view?.key === scopeKey ? view : null;
+  const error = result?.error ?? loadError;
+  const controls = (
+    <label className="performance-account-filter">
+      <span>Compte</span>
+      <select value={selectedAccount} onChange={(event) => {
+        setView(null);
+        setPickedAccount(event.target.value);
+      }}>
+        <option value={ALL_PERFORMANCE_ACCOUNTS}>Tous les comptes</option>
+        {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+      </select>
+    </label>
+  );
+
+  return <section className="page performance-engine-page">
+    <div className="title-block page-title-row"><h1>Performance</h1>{controls}</div>
+    {result?.data && !error ? <MemoPerformancePage
+      historyRecovery={historyRecovery}
+      accounts={result.data.accounts}
+      isPrivacyMode={isPrivacyMode}
+      positions={positions}
+      snapshots={result.data.snapshots}
+      summary={result.data.summary}
+      transactions={transactions}
+    /> : error ? <div role="alert">
+      <p className="error-text">Impossible de charger la performance : {error}</p>
+      <button className="secondary-action" type="button" onClick={() => {
+        if (loadError) void onRefresh();
+        else setRetry((value) => value + 1);
+      }}>Réessayer</button>
+    </div> : <p className="muted" role="status">{accountIds.length ? "Chargement de la performance…" : "Aucun compte disponible."}</p>}
+  </section>;
+}
+
 function PerformancePage({
   historyRecovery,
   accounts,
@@ -4257,21 +4341,7 @@ function PerformancePage({
     Math.abs(ledger.unexplainedDifference) > 0.02;
 
   return (
-    <section className="page performance-engine-page">
-      <div className="title-block page-title-row">
-        <div>
-          <h1>Performance</h1>
-          <p>
-            Résultats calculés depuis les transactions, les PRU et les cours
-            actuels des positions.
-          </p>
-        </div>
-
-        
-      </div>
-
-      
-
+    <>
       <div className="performance-engine-grid">
         <div className="signature-performance-hero">
         <article className="signature-performance-main">
@@ -4384,7 +4454,8 @@ function PerformancePage({
             <strong className={twr.percent===null?"":twr.percent>=0?"positive":"negative"}>{twr.percent===null?"—":formatSignedPercent(twr.percent)}</strong>
           </div>
           <SignatureReturnChart data={twr.series} />
-          <p className="signature-history-note">{twr.unavailable?"Calcul interrompu : capital nul ou flux incompatibles.":twr.estimated?"Estimation Modified Dietz sur les intervalles incomplets : apports en début de journée, retraits en fin de journée.":"Apports en début de journée, retraits en fin de journée ; rendement non annualisé."} {twr.gaps>0?` ${twr.gaps} intervalle(s) de plus de 7 jours sans mesure.`:""} Base 0 % à la première valorisation positive ; le calcul dépend de la qualité des valorisations. {snapshots.some(p=>p.reconstructed)?"Certaines valorisations sont reconstituées à partir des cours locaux.":""}</p>
+          {twr.unavailable ? <p className="signature-history-note" role="status">Calcul interrompu : capital nul ou flux incompatibles.</p> : null}
+          <InfoHelp label="Méthode de calcul du rendement TWR">{twr.unavailable?"Calcul interrompu : capital nul ou flux incompatibles.":twr.estimated?"Estimation Modified Dietz sur les intervalles incomplets : apports en début de journée, retraits en fin de journée.":"Apports en début de journée, retraits en fin de journée ; rendement non annualisé."} {twr.gaps>0?` ${twr.gaps} intervalle(s) de plus de 7 jours sans mesure.`:""} Base 0 % à la première valorisation positive ; le calcul dépend de la qualité des valorisations. {snapshots.some(p=>p.reconstructed)?"Certaines valorisations sont reconstituées à partir des cours locaux.":""}</InfoHelp>
         </article>
         <article className="card performance-card">
           <div className="card-header"><div><h2>Gain sur apports nets</h2><p className="muted">Gain / apports nets recalculés depuis les transactions à chaque date.</p></div><strong>{formatSignedPercent(performanceAnalytics.returnPercent)}</strong></div>
@@ -4567,7 +4638,7 @@ function PerformancePage({
           </tbody>
         </table>
       </article>
-    </section>
+    </>
   );
 }
 
@@ -4596,7 +4667,7 @@ function parseChartTimestamp(value: string) {
 function HistoryRecovery({busy,result,error,onRecover}:{busy:boolean;result:HistoryBackfillSummary|null;error:string|null;onRecover:()=>void}) {
   return <div className="signature-history-recovery">
     <button className="secondary-action" type="button" disabled={busy} onClick={onRecover}>{busy?"Récupération des cours historiques…":"Compléter l’historique"}</button>
-    <p className="muted">Récupère jusqu’à 5 ans de cours journaliers Yahoo Finance, convertit les cotations USD en EUR à la date du cours et conserve les cotations EUR existantes.</p>
+    <InfoHelp label="À propos de la récupération de l’historique">Récupère jusqu’à 5 ans de cours journaliers Yahoo Finance, convertit les cotations USD en EUR à la date du cours et conserve les cotations EUR existantes.</InfoHelp>
     {error?<p role="alert" className="error-text">{error}</p>:null}
     {result?<div role="status"><p>{result.imported} cours ajoutés · {result.assets} actif(s) traité(s). Le graphique est recalculé à partir du journal local.</p>{result.errors.length?<details><summary>{result.errors.length} actif(s) non récupéré(s)</summary><ul>{result.errors.map((e,i)=><li key={i}>{e}</li>)}</ul></details>:null}</div>:null}
   </div>;
@@ -4695,7 +4766,7 @@ function PortfolioChart({
       {data.map(p=><circle key={p.time} cx={x(p.time)} cy={y(p.value)} r={p.time===todayMs?4:data.length>100?0:1.6} className="atlas-wealth-dot"><title>{p.date} · {displayEuro(p.value,isPrivacyMode)}</title></circle>)}
       {hoverDate!==null?<g><line x1={x(selected.time)} x2={x(selected.time)} y1={top} y2={bottom} className="atlas-chart-cursor"/><circle cx={x(selected.time)} cy={y(selected.value)} r={5} className="atlas-wealth-dot"/></g>:null}
     </svg>
-    <p className="muted atlas-chart-foot">{data.length} valorisation(s), dont {reconstructedCount} reconstituée(s) depuis les transactions et les cours locaux (dernier cours connu, 4 jours maximum). {gaps || data[0].time-start>7*day ? "Pointillés : absence de mesure sur plus de 7 jours." : ""}{data.length===1?" Pas d’autre mesure disponible sur cette période.":""}</p>
+    <div className="atlas-chart-foot"><InfoHelp label="À propos des valorisations du graphique">{data.length} valorisation(s), dont {reconstructedCount} reconstituée(s) depuis les transactions et les cours locaux (dernier cours connu, 4 jours maximum). {gaps || data[0].time-start>7*day ? "Pointillés : absence de mesure sur plus de 7 jours." : ""}{data.length===1?" Pas d’autre mesure disponible sur cette période.":""}</InfoHelp></div>
   </div>;
 }
 
@@ -4803,6 +4874,7 @@ function PositionsPage({
   transactions,
   isPrivacyMode,
   positions,
+  securities,
   positionsError,
   priceUpdateSummary,
 }: {
@@ -4810,11 +4882,14 @@ function PositionsPage({
   transactions: DbTransaction[];
   isPrivacyMode: boolean;
   positions: PositionPageRow[];
+  securities: DbSecurity[];
   positionsError: string | null;
   priceUpdateSummary: PriceUpdateSummary | null;
 }) {
   const [positionTab,setPositionTab] = useState<"open"|"history">("open");
   const [priceDetails,setPriceDetails] = useState(false);
+  const [detailPositionId, setDetailPositionId] = useState<string | null>(null);
+  const detailPosition = positions.find((position) => position.position_id === detailPositionId);
   const history = useMemo(() => buildTrades(transactions, positions, new Set(accounts.map(account => account.id))), [accounts, transactions, positions]);
   const totalValue = positions.reduce((sum, position) => sum + position.value, 0);
   const totalCost = positions.reduce((sum, position) => sum + position.cost, 0);
@@ -4874,7 +4949,7 @@ function PositionsPage({
           <tbody>
             {positions.map((position) => (
               <tr key={position.position_id} className={position.price_warning ? "position-row-warning" : undefined}>
-                <td>{position.security_name}</td>
+                <td><button className="position-detail-trigger" type="button" aria-haspopup="dialog" title="Voir la fiche et le graphique" onClick={() => setDetailPositionId(position.position_id)}>{position.security_name}</button></td>
                 <td>{position.ticker}</td>
                 <td>{position.account_name}</td>
                 <td>{position.asset_class}</td>
@@ -4896,6 +4971,14 @@ function PositionsPage({
         </table></div>
       </article></div>
       <div hidden={positionTab!=="history"}><TradeHistory trades={history.trades} issues={history.issues} isPrivacyMode={isPrivacyMode} /></div>
+      {detailPosition ? <PositionDetail
+        key={detailPosition.position_id}
+        position={detailPosition}
+        security={securities.find((security) => security.id === detailPosition.security_id)}
+        transactions={transactions}
+        privateMode={isPrivacyMode}
+        onClose={() => setDetailPositionId(null)}
+      /> : null}
     </section>
   );
 }
@@ -5491,7 +5574,9 @@ function TransactionForm({
   const [date, setDate] = useState(today);
   const [fromAccountId, setFromAccountId] = useState(firstAccountId);
   const [toAccountId, setToAccountId] = useState(secondAccountId);
-  const [accountId, setAccountId] = useState(secondAccountId);
+  const [otherAccountId, setOtherAccountId] = useState(secondAccountId);
+  const [pickedPurchaseAccountId, setPickedPurchaseAccountId] = useState<string | null>(null);
+  const [lastPurchaseAccountId] = useState(readPurchaseAccountPreference);
   const [securityId, setSecurityId] = useState("");
   const [assetQuery, setAssetQuery] = useState("");
   const [onlineAssetResults, setOnlineAssetResults] = useState<OnlineAssetSearchResult[]>([]);
@@ -5507,6 +5592,10 @@ function TransactionForm({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const isEditing = transactionToEdit !== null;
+  const isNewPurchase = transactionType === "buy" && !isEditing;
+  const accountId = isNewPurchase
+    ? resolvePurchaseAccount(accounts, pickedPurchaseAccountId, lastPurchaseAccountId)
+    : otherAccountId;
   const isTrade = transactionType === "buy" || transactionType === "sell";
   const isDividend = transactionType === "dividend";
   const isFee = transactionType === "fee";
@@ -5726,7 +5815,7 @@ function TransactionForm({
     setDate(transactionToEdit.date);
     setFromAccountId(transactionToEdit.from_account_id ?? firstAccountId);
     setToAccountId(transactionToEdit.to_account_id ?? secondAccountId);
-    setAccountId(transactionToEdit.account_id ?? secondAccountId);
+    setOtherAccountId(transactionToEdit.account_id ?? secondAccountId);
     setSecurityId(transactionToEdit.security_id ?? "");
     setAmount(formatInputDecimal(transactionToEdit.amount));
     setQuantity(transactionToEdit.quantity ? formatInputDecimal(transactionToEdit.quantity) : "1");
@@ -5749,10 +5838,10 @@ function TransactionForm({
       setToAccountId(secondAccountId);
     }
 
-    if (!accountId && secondAccountId) {
-      setAccountId(secondAccountId);
+    if (!otherAccountId && secondAccountId) {
+      setOtherAccountId(secondAccountId);
     }
-  }, [accountId, firstAccountId, fromAccountId, secondAccountId, toAccountId]);
+  }, [otherAccountId, firstAccountId, fromAccountId, secondAccountId, toAccountId]);
 
   function selectSecurity(security: DbSecurity) {
     setSecurityId(security.id);
@@ -5944,6 +6033,7 @@ function TransactionForm({
           await updateTransaction(updatePayload);
         } else {
           await createTradeTransaction(payload);
+          if (tradeTransactionType === "buy") savePurchaseAccountPreference(accountId);
         }
         await onCreated();
         setAmount("");
@@ -6079,7 +6169,11 @@ function TransactionForm({
           <>
             <label>
               Compte
-              <select value={accountId} onChange={(event) => setAccountId(event.target.value)}>
+              <select value={accountId} onChange={(event) => {
+                if (isNewPurchase) setPickedPurchaseAccountId(event.target.value);
+                else setOtherAccountId(event.target.value);
+              }}>
+                {isNewPurchase ? <option value="">Choisir un compte</option> : null}
                 {accounts.map((account) => (
                   <option key={account.id} value={account.id}>{account.name}</option>
                 ))}
@@ -8134,7 +8228,7 @@ function SettingsPage({
           <div className="card-header">
             <div>
               <h2>Cibles d’allocation</h2>
-              <p className="muted">Utilisées dans Répartition, Recommandations et Aperçu.</p>
+              <p className="muted">Utilisées dans Répartition et Recommandations.</p>
             </div>
 
             <span className={isTargetValid ? "status-pill connected" : "status-pill warning"}>

@@ -7724,3 +7724,17 @@ td:first-child { color: #374151; font-weight: 600; }
 .personal-assets-card .personal-vehicle-footer { margin-top: 12px; }
 .personal-assets-card .account-manager-form-grid { grid-template-columns: minmax(0, 1fr); }
 .personal-assets-card .account-manager-form label { display: grid; gap: 6px; }
+
+/* Contextual help stays keyboard-accessible and out of the way until opened. */
+.atlas-info-help { width: fit-content; max-width: 100%; color: var(--sig-sub, inherit); }
+.atlas-info-help > summary {
+  display: grid; width: 28px; height: 28px; place-items: center;
+  list-style: none; cursor: pointer; border-radius: 6px; font-size: 15px;
+}
+.atlas-info-help > summary::-webkit-details-marker { display: none; }
+.atlas-info-help > summary:hover, .atlas-info-help > summary:focus-visible { background: rgba(120, 139, 165, .16); }
+.atlas-info-content { max-width: 66ch; margin: 4px 0 8px; overflow-wrap: anywhere; font-size: 12px; line-height: 1.5; }
+
+.performance-account-filter { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; max-width: 100%; }
+.performance-account-filter select { max-width: min(250px, 100%); min-height: 34px; padding: 5px 8px; border: 1px solid var(--sig-line, #8393a8); border-radius: 7px; color: inherit; background: transparent; font: inherit; }
+.app-shell.dark .performance-account-filter select { color-scheme: dark; }
