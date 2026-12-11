@@ -115,9 +115,16 @@ actor AtlasPendingQueue {
         let device = try localDevice()
         let live = capability.receipts.filter { $0.deviceId == device }
         let latest = Dictionary(live.map { ($0.operationId, $0) }, uniquingKeysWith: { $0.revision >= $1.revision ? $0 : $1 })
-        let candidates = try pendingFiles(folder).map { url in
-            (url, (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast)
-        }.sorted { a, b in a.1 == b.1 ? a.0.lastPathComponent > b.0.lastPathComponent : a.1 > b.1 }
+        var candidates: [(url: URL, modified: Date)] = []
+        for url in try pendingFiles(folder) {
+            let metadata: URLResourceValues? = try? url.resourceValues(forKeys: [.contentModificationDateKey])
+            let modified: Date = metadata?.contentModificationDate ?? .distantPast
+            candidates.append((url: url, modified: modified))
+        }
+        candidates.sort { lhs, rhs in
+            if lhs.modified != rhs.modified { return lhs.modified > rhs.modified }
+            return lhs.url.lastPathComponent > rhs.url.lastPathComponent
+        }
         let eligible = candidates.filter { latest[$0.0.deletingPathExtension().lastPathComponent]?.receipt.state != .applied }
         let limit = 24
         let rows = eligible.prefix(limit).compactMap { item -> AtlasLocalTransaction? in
