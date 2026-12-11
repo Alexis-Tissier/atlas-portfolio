@@ -386,11 +386,18 @@ struct AtlasRoot: View {
     @MainActor private func submitDraftWrite(_ intent: AtlasWriteIntent) async throws {
         guard phase == .active, let pair = writePair, pair.2 == writeBinding else { throw AtlasQueueError.invalidEnvelope }
         let queue = try AtlasPendingQueue.appLocal()
-        _ = try await queue.enqueue(intent, datasetId: pair.1.datasetId,
-                                    operationId: UUID().uuidString.lowercased(), phrase: sessionPhrase)
+        let staged = try await queue.enqueue(intent, datasetId: pair.1.datasetId,
+                                             operationId: UUID().uuidString.lowercased(), phrase: sessionPhrase)
         // The form success means persisted on this iPhone, never received or applied on the PC.
         writePendingCount = (try? await queue.count(datasetId: pair.1.datasetId)) ?? (writePendingCount + 1)
-        Task { await flushDraftWrites() }
+        Task {
+            // Let the new intent go first; it should not wait behind older queued
+            // items. This task affects availability, not whether the form saved.
+            if phase == .active, writeBinding == pair.2, writePair?.2 == pair.2 {
+                try? await AtlasFileSync.shared.publishWriteIntent(staged, expected: pair.0)
+            }
+            await flushDraftWrites()
+        }
     }
 
     @MainActor private func flushDraftWrites() async {
@@ -420,7 +427,9 @@ struct AtlasRoot: View {
                 guard !Task.isCancelled, phase == .active, writeBinding == eligible.2,
                       writePair?.2 == eligible.2 else { break }
                 if !excluded.contains(item.operationId) {
-                    try await AtlasFileSync.shared.publishWriteIntent(item, expected: eligible.0)
+                    // Preserve failed uploads, but don't block later items with
+                    // a bad/locked final filename. They retry on the next pass.
+                    try? await AtlasFileSync.shared.publishWriteIntent(item, expected: eligible.0)
                 }
                 writePublishCursor = item.operationId
             }

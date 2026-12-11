@@ -97,8 +97,8 @@ actor AtlasPendingQueue {
             let marker = persisted.appendingPathComponent(remote.operationId + ".json")
             let previous = readReceipt(marker)
             if let previous, previous.revision >= remote.revision { continue }
-            let bytes = try readEnvelopeBytes(url)
-            guard let envelope = try? AtlasWriteCrypto.open(bytes, phrase: phrase),
+            guard let bytes = try? readEnvelopeBytes(url),
+                  let envelope = try? AtlasWriteCrypto.open(bytes, phrase: phrase),
                   envelope.datasetId == capability.datasetId && envelope.deviceId == device &&
                   envelope.operationId == remote.operationId else { continue }
             switch remote.receipt.state {
