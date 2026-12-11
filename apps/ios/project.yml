@@ -5,8 +5,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.0.10"
-    CURRENT_PROJECT_VERSION: "10"
+    MARKETING_VERSION: "0.0.11"
+    CURRENT_PROJECT_VERSION: "11"
 packages:
   AtlasXLSXReader:
     path: ../../packages/atlas-xlsx-reader-draft
@@ -20,10 +20,6 @@ targets:
       properties:
         CFBundleDisplayName: Atlas
         UILaunchScreen: {}
-        BGTaskSchedulerPermittedIdentifiers:
-          - com.atlasportfolio.mobile.file-refresh
-        UIBackgroundModes:
-          - fetch
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.atlasportfolio.mobile
