@@ -134,6 +134,12 @@ mod platform {
         let db = crate::database_path()?;
         let mut next = status()?;
         let kind=if action=="publish" && next.paired { "publish_v2" } else { action };
+        let body=if kind=="publish_v2" {
+            let view=crate::open_database().ok().and_then(|db|
+                db.unchecked_transaction().ok().and_then(|snapshot|
+                    mobile_inbox_bridge::mobile_budget_link::snapshot(&snapshot).ok()));
+            view.map(|link|json!({"budgetLink":link}))
+        }else{body};
         let result = launch(&exe, &db, &config, kind, body);
         match result {
             Ok(reply) => {

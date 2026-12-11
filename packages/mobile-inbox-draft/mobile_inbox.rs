@@ -42,6 +42,8 @@ pub enum Mutation {
     CreateSecurity(Value),
     ImportTransactions(Value),
     ImportBudget(Value),
+    ConfigureBudgetLink(Value),
+    ApplyBudgetLink(Value),
     PatchRecord(Patch),
     DeleteRecord(DeleteRecord),
     ReplaceRecord(ReplaceRecord),

@@ -94,8 +94,14 @@ def perform(action, db, config, request, protector=dpapi, publisher=publish, mat
             return {"paired": False}
         return prepare_changes(db, config, protector, cursor=request.get("cursor"))
     if action == "publish_v2":
+        def extend_with_local_preview(conn, extras):
+            extend_snapshot(conn, extras)
+            link = request.get("budgetLink")
+            if isinstance(link, dict) and set(link) == {"settings", "preview"} and "mobileSync" in extras:
+                extras["mobileSync"]["features"].append("budget_link_v1")
+                extras["mobileSync"]["budgetLink"] = link
         publisher = lambda path, folder, phrase: publish(
-            path, folder, phrase, snapshot=lambda path: snapshot_from(path, extend_snapshot))
+            path, folder, phrase, snapshot=lambda path: snapshot_from(path, extend_with_local_preview))
     if action == "disable":
         config.unlink(missing_ok=True)
         return {"enabled": False}
@@ -126,7 +132,7 @@ def main():
     parser.add_argument("--config", type=Path, required=True)
     args = parser.parse_args()
     try:
-        raw = sys.stdin.buffer.readline(8192) if args.action in ("configure", "pull") else b""
+        raw = sys.stdin.buffer.readline(8192) if args.action in ("configure", "pull", "publish_v2") else b""
         request = json.loads(raw or b"{}")
         print(json.dumps(perform(args.action, args.db, args.config, request), ensure_ascii=True))
     except InvalidTag:
