@@ -52,6 +52,13 @@ actor AtlasPendingQueue {
         return Pending(operationId: operationId, encrypted: encrypted)
     }
 
+    func count(datasetId: String) throws -> Int {
+        guard AtlasWriteEnvelope.uuid(datasetId) else { throw AtlasQueueError.invalidIdentifier }
+        let folder = root.appendingPathComponent(datasetId, isDirectory: true)
+        guard files.fileExists(atPath: folder.path) else { return 0 }
+        return try pendingFiles(folder).count
+    }
+
     /// Exportable bytes, still pending even if transport transmits them.
     /// Entries belonging to another local dataset are never returned.
     func pending(datasetId: String, afterOperationId: String? = nil, limit: Int = 32) throws -> [Pending] {
@@ -66,6 +73,62 @@ actor AtlasPendingQueue {
             Pending(operationId: url.deletingPathExtension().lastPathComponent,
                     encrypted: try readEnvelopeBytes(url))
         }
+    }
+
+    struct ReceiptProgress: Equatable {
+        var conflicts = [String: [String]]()
+        var rejections = [String: String]()
+        var resolved = Set<String>()
+    }
+
+    /// Caller may pass capabilities only from an accepted AES-GCM-authenticated copy.
+    /// Unknown, foreign, conflicting, rejected or damaged items are never removed.
+    func resolve(authenticated capability: AtlasMobileWriteCapability, phrase: String) throws -> ReceiptProgress {
+        guard capability.valid else { throw AtlasQueueError.invalidEnvelope }
+        let folder = root.appendingPathComponent(capability.datasetId, isDirectory: true)
+        guard files.fileExists(atPath: folder.path) else { return ReceiptProgress() }
+        let available = Dictionary(uniqueKeysWithValues: try pendingFiles(folder).map { ($0.deletingPathExtension().lastPathComponent, $0) })
+        let device = try localDevice()
+        var progress = ReceiptProgress()
+        let persisted = folder.appendingPathComponent("Receipts", isDirectory: true)
+        try ensureDirectory(persisted)
+        for remote in capability.receipts where remote.deviceId == device {
+            guard let url = available[remote.operationId] else { continue }
+            let marker = persisted.appendingPathComponent(remote.operationId + ".json")
+            let previous = readReceipt(marker)
+            if let previous, previous.revision >= remote.revision { continue }
+            let bytes = try readEnvelopeBytes(url)
+            guard let envelope = try? AtlasWriteCrypto.open(bytes, phrase: phrase),
+                  envelope.datasetId == capability.datasetId && envelope.deviceId == device &&
+                  envelope.operationId == remote.operationId else { continue }
+            switch remote.receipt.state {
+            case .applied:
+                try files.removeItem(at: url)
+                if files.fileExists(atPath: marker.path) { try files.removeItem(at: marker) }
+                progress.resolved.insert(remote.operationId)
+            case .conflict, .rejected:
+                // Status/field names only, never amounts or a proposed record.
+                try JSONEncoder().encode(remote).write(to: marker, options: secureWrite)
+            }
+        }
+        for operation in available.keys where !progress.resolved.contains(operation) {
+            guard let marker = readReceipt(persisted.appendingPathComponent(operation + ".json")),
+                  marker.deviceId == device, marker.operationId == operation else { continue }
+            switch marker.receipt.state {
+            case .conflict: progress.conflicts[operation] = (marker.receipt.fields ?? []).map(\.field)
+            case .rejected: progress.rejections[operation] = marker.receipt.code ?? "rejected"
+            case .applied: break
+            }
+        }
+        return progress
+    }
+
+    private func readReceipt(_ url: URL) -> AtlasMobileReceipt? {
+        guard let meta = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey]),
+              meta.isRegularFile == true, meta.isSymbolicLink != true, let size = meta.fileSize,
+              size > 0, size <= 16_384, let body = try? Data(contentsOf: url), body.count == size,
+              let receipt = try? JSONDecoder().decode(AtlasMobileReceipt.self, from: body), receipt.valid else { return nil }
+        return receipt
     }
 
     private var secureWrite: Data.WritingOptions {

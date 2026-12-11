@@ -88,6 +88,7 @@ struct AtlasExtras: Codable {
     let accountHistory: [String: [AtlasPoint]]
     let performance: [String: AtlasLedgerTotals]
     let quoteSymbols: [String: String]
+    var mobileSync: AtlasMobileWriteCapability? = nil
 }
 struct AtlasSnapshot: Codable {
     let version: Int

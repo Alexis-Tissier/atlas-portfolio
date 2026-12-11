@@ -1,4 +1,5 @@
 import BackgroundTasks
+import CryptoKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -17,6 +18,22 @@ struct AtlasRoot: View {
     // Missing in normal builds until the integration is verified.
     var onWrite: ((AtlasWriteIntent) async throws -> Void)? = nil
     @State private var activeWrite: AtlasWriteSheetKind?
+    #if ATLAS_DRAFT_SYNC_UPLOADS
+    @AppStorage("atlas.mobile.write.binding") private var writeBinding = ""
+    @State private var writePendingCount = 0
+    @State private var writeConflicts = 0
+    @State private var writeUnavailable = 0
+    @State private var writeFlushing = false
+    @State private var writePublishCursor: String?
+    @State private var writeLastBinding = ""
+    private var writePair: (AtlasSyncSource, AtlasMobileWriteCapability, String)? {
+        guard !demo && vaultReady && sessionPhrase.unicodeScalars.count >= 16,
+              let source = followSource, source.folder,
+              let capability = snapshot.extras?.mobileSync, capability.valid else { return nil }
+        let digest = SHA256.hash(data: source.bookmark + Data(source.filename.utf8))
+        return (source, capability, capability.datasetId + ":" + digest.map { String(format: "%02x", $0) }.joined())
+    }
+    #endif
     private var writeHandler: ((AtlasWriteIntent) async throws -> Void)? {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--atlas-write-form-test") {
@@ -24,6 +41,11 @@ struct AtlasRoot: View {
         }
         #endif
         guard !demo && vaultReady && !sessionPhrase.isEmpty else { return nil }
+        #if ATLAS_DRAFT_SYNC_UPLOADS
+        if let pair = writePair, pair.2 == writeBinding {
+            return { intent in try await submitDraftWrite(intent) }
+        }
+        #endif
         return onWrite
     }
     private func writeAction(_ kind: AtlasWriteSheetKind, _ id: String) -> AtlasWriteButton {
@@ -126,11 +148,11 @@ struct AtlasRoot: View {
             guard phase == .active else { return }
             followSource = await AtlasFileSync.shared.source()
             await AtlasFileSync.shared.scheduleIfPossible()
-            await syncNow(showUnchanged: false)
+            await refreshWithDraftWrites(showUnchanged: false)
             while !Task.isCancelled {
                 do { try await Task.sleep(nanoseconds: UInt64(AtlasFileSync.interval * 1_000_000_000)) }
                 catch { break }
-                await syncNow(showUnchanged: false)
+                await refreshWithDraftWrites(showUnchanged: false)
             }
         }
     }
@@ -219,12 +241,12 @@ struct AtlasRoot: View {
                 Toggle("Masquer les montants", isOn: $hidden)
                 Button("Verrouiller les données") { lock() }
                 if hasLocal { Button("Effacer la copie iPhone", role: .destructive) { resetting = true } }
-            } header: { Text("Confidentialité") } footer: { Text("L’iPhone ne modifie ni le fichier iCloud ni la base Windows. Après le premier déverrouillage, Atlas garde la phrase dans le trousseau de cet iPhone pour rouvrir la copie.") }
+            } header: { Text("Confidentialité") } footer: { Text("L’iPhone ne remplace jamais la copie publiée par Windows ni sa base. Après le premier déverrouillage, Atlas garde la phrase dans le trousseau de cet iPhone pour rouvrir la copie.") }
             Section {
                 if let activeSource = followSource {
                     LabeledContent("Fichier suivi", value: activeSource.filename)
                     if refreshing { ProgressView("Vérification en cours…") }
-                    else { Button("Vérifier maintenant") { Task { await syncNow(showUnchanged: true) } } }
+                    else { Button("Vérifier maintenant") { Task { await refreshWithDraftWrites(showUnchanged: true) } } }
                     Button("Arrêter le suivi", role: .destructive) {
                         Task {
                             await AtlasFileSync.shared.stop()
@@ -252,6 +274,9 @@ struct AtlasRoot: View {
             } header: { Text("Suivi du fichier") } footer: {
                 Text("Atlas vérifie à l’ouverture puis toutes les dix minutes quand il est à l’écran. En arrière-plan, iOS choisit quand l’autoriser. Pour suivre un fichier que le PC remplace, choisis son dossier iCloud et garde le même nom.")
             }
+            #if ATLAS_DRAFT_SYNC_UPLOADS
+            draftWriteSettings
+            #endif
         }.atlasList().navigationTitle("Synchroniser").navigationBarTitleDisplayMode(.inline)
         .fileImporter(isPresented: $importing, allowedContentTypes: importingFolder ? [.folder] : [.data], allowsMultipleSelection: false) { result in
             do {
@@ -327,6 +352,83 @@ struct AtlasRoot: View {
             }
         } catch { self.error = error.localizedDescription; password = "" }
     }
+
+    @MainActor private func refreshWithDraftWrites(showUnchanged: Bool) async {
+        await syncNow(showUnchanged: showUnchanged)
+        #if ATLAS_DRAFT_SYNC_UPLOADS
+        await flushDraftWrites()
+        #endif
+    }
+
+    #if ATLAS_DRAFT_SYNC_UPLOADS
+    private var draftWriteSettings: some View {
+        Section("Édition iPhone · essai") {
+            if let pair = writePair {
+                Toggle("Autoriser les saisies sur cet iPhone", isOn: Binding(
+                    get: { writeBinding == pair.2 },
+                    set: { enabled in
+                        writeBinding = enabled ? pair.2 : ""
+                        writePublishCursor = nil
+                        if enabled { Task { await refreshWithDraftWrites(showUnchanged: false) } }
+                    }
+                ))
+                if writeBinding == pair.2 && writePendingCount > 0 {
+                    LabeledContent("Saisies non intégrées", value: String(writePendingCount))
+                    if writeConflicts > 0 { Text("\(writeConflicts) à vérifier dans Atlas Windows. Aucune version n’est remplacée.").font(.footnote) }
+                    if writeUnavailable > 0 { Text("\(writeUnavailable) refusées par le PC. Les saisies sont conservées sur l’iPhone.").font(.footnote) }
+                }
+            } else {
+                Text("Une copie Windows compatible et le suivi de son dossier sont nécessaires.").font(.footnote)
+            }
+        }
+    }
+
+    @MainActor private func submitDraftWrite(_ intent: AtlasWriteIntent) async throws {
+        guard phase == .active, let pair = writePair, pair.2 == writeBinding else { throw AtlasQueueError.invalidEnvelope }
+        let queue = try AtlasPendingQueue.appLocal()
+        _ = try await queue.enqueue(intent, datasetId: pair.1.datasetId,
+                                    operationId: UUID().uuidString.lowercased(), phrase: sessionPhrase)
+        // The form success means persisted on this iPhone, never received or applied on the PC.
+        writePendingCount = (try? await queue.count(datasetId: pair.1.datasetId)) ?? (writePendingCount + 1)
+        Task { await flushDraftWrites() }
+    }
+
+    @MainActor private func flushDraftWrites() async {
+        guard !writeFlushing, !Task.isCancelled, phase == .active,
+              let eligible = writePair, eligible.2 == writeBinding else { return }
+        if writeLastBinding != eligible.2 {
+            writePublishCursor = nil
+            writeLastBinding = eligible.2
+        }
+        writeFlushing = true
+        defer { writeFlushing = false }
+        do {
+            let queue = try AtlasPendingQueue.appLocal()
+            // The capability comes only from the accepted local AES-GCM copy.
+            let results = try await queue.resolve(authenticated: eligible.1, phrase: sessionPhrase)
+            writeConflicts = results.conflicts.count
+            writeUnavailable = results.rejections.count
+            writePendingCount = try await queue.count(datasetId: eligible.1.datasetId)
+            let excluded = Set(results.conflicts.keys).union(results.rejections.keys)
+            var cursor = writePublishCursor
+            var page = try await queue.pending(datasetId: eligible.1.datasetId, afterOperationId: cursor, limit: 32)
+            if page.isEmpty && cursor != nil {
+                cursor = nil; writePublishCursor = nil
+                page = try await queue.pending(datasetId: eligible.1.datasetId, limit: 32)
+            }
+            for item in page {
+                guard !Task.isCancelled, phase == .active, writeBinding == eligible.2,
+                      writePair?.2 == eligible.2 else { break }
+                if !excluded.contains(item.operationId) {
+                    try await AtlasFileSync.shared.publishWriteIntent(item, expected: eligible.0)
+                }
+                writePublishCursor = item.operationId
+            }
+        } catch {
+            // Loss of access or connectivity never changes a pending intent.
+        }
+    }
+    #endif
 
     @MainActor private func syncNow(showUnchanged: Bool) async {
         guard !refreshing else { return }

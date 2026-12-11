@@ -106,6 +106,19 @@ actor AtlasFileSync {
         if loadCandidate() == data { try FileManager.default.removeItem(at: item("pending.atlasenc")) }
     }
 
+    #if ATLAS_DRAFT_SYNC_UPLOADS
+    func publishWriteIntent(_ pending: AtlasPendingQueue.Pending, expected: AtlasSyncSource) throws {
+        try Task.checkCancellation()
+        guard expected.folder, source() == expected else { throw AtlasSyncError.access }
+        var stale = false
+        let folder = try URL(resolvingBookmarkData: expected.bookmark, options: [.withoutUI],
+                             relativeTo: nil, bookmarkDataIsStale: &stale)
+        guard !stale, folder.startAccessingSecurityScopedResource() else { throw AtlasSyncError.access }
+        defer { folder.stopAccessingSecurityScopedResource() }
+        try AtlasMobileInboxTransport.send(pending, scopedFolder: folder)
+    }
+    #endif
+
     func check() -> Outcome {
         guard let source = source() else { return .notConfigured }
         do {
