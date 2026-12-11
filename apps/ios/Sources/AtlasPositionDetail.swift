@@ -27,6 +27,8 @@ struct AtlasPositionDetail: View {
     let open: AtlasPosition?
     let closed: AtlasClose?
     let demo: Bool, hidden: Bool
+    @Environment(\.scenePhase) private var phase
+    @ObservedObject var localQuotes: AtlasLocalQuotes
     @State private var period = "6mo"
     @State private var candles: [Candle] = []
     @State private var chartCurrency: String?
@@ -61,19 +63,47 @@ struct AtlasPositionDetail: View {
                 if let name = snapshot.accounts.first(where: { $0.id == account })?.name { LabeledContent("Compte", value: name) }
                 if let p = open {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Dernier cours Atlas").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        Text(demo ? "Dernier cours Atlas" : "Cours PC importé").font(.caption.weight(.medium)).foregroundStyle(.secondary)
                         Text(fmt.money(p.price)).font(.system(.title, design: .rounded, weight: .bold)).monospacedDigit()
                         Text("PRU " + fmt.money(p.average)).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                     }.padding(.vertical, 4)
                     LabeledContent("Quantité", value: fmt.number(p.quantity))
-                    LabeledContent("Valeur", value: fmt.money(p.value))
-                    LabeledContent("Plus-value latente", value: fmt.money(p.gain))
+                    LabeledContent(demo ? "Valeur" : "Valeur PC importée", value: fmt.money(p.value))
+                    LabeledContent(demo ? "Plus-value latente" : "Plus-value latente PC", value: fmt.money(p.gain))
                 }
                 if let p = closed {
                     LabeledContent("Clôturée le", value: p.date)
                     LabeledContent("Produit net", value: fmt.money(p.proceeds))
                     LabeledContent("Coût", value: fmt.money(p.cost))
                     LabeledContent("Gain réalisé", value: fmt.money(p.gain))
+                }
+            }
+            if let p = open, !demo && !hidden {
+                Section("Estimation iPhone") {
+                    if let price = localQuotes.price(for: p, in: snapshot) {
+                        LabeledContent("Cours consulté sur iPhone", value: fmt.money(price.quote.price))
+                            .accessibilityIdentifier("atlasDatedLocalPrice")
+                        LabeledContent("Heure du cours", value: price.quote.marketTime.formatted(date: .abbreviated, time: .shortened))
+                            .accessibilityIdentifier("atlasMarketTimestamp")
+                        LabeledContent("Valeur estimée", value: fmt.money(price.value))
+                        LabeledContent("Plus-value latente estimée", value: fmt.money(price.gain))
+                        Text("Yahoo Finance · dernier cours disponible, éventuellement différé. Cette estimation n’est pas synchronisée avec le PC.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    } else if p.currency != "EUR" {
+                        Text("Valeurs PC conservées : aucune conversion de devise sur iPhone.").foregroundStyle(.secondary)
+                    } else if let code = AtlasLocalQuotes.symbol(for: p, in: snapshot), let quote = localQuotes.quotes[code], quote.currency != "EUR" {
+                        Text("Valeurs PC conservées : le symbole ne cote pas en euros chez la source.").foregroundStyle(.secondary)
+                    } else {
+                        Text(AtlasLocalQuotes.symbol(for: p, in: snapshot) == nil
+                             ? "Aucun symbole vérifié : valeurs PC conservées."
+                             : "Aucun cours local disponible : valeurs PC conservées.").foregroundStyle(.secondary)
+                    }
+                    if let code = AtlasLocalQuotes.symbol(for: p, in: snapshot) {
+                        Button("Actualiser", systemImage: "arrow.clockwise") {
+                            Task { await localQuotes.refresh(symbols: [code], manual: true) }
+                        }.disabled(phase != .active || localQuotes.loading)
+                         .accessibilityIdentifier("atlasRefreshPositionQuote")
+                    }
                 }
             }
             Section("Cours · bougies quotidiennes") {
