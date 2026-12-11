@@ -59,6 +59,14 @@ import Foundation
         let settingsData = try JSONEncoder().encode(AtlasWriteIntent.recordPatch(settingsPatch))
         let settingsValue = try JSONDecoder().decode(AtlasWriteIntent.self, from: settingsData)
         precondition(settingsValue == .recordPatch(settingsPatch))
-        print("Verified account, transaction, assets, budget settings wire types and legacy gates.")
+        let security: [String:AtlasRecordValue] = ["name":.text("Fictif"),"ticker":.text("EX.PA"),"isin":.null,
+            "assetClass":.text("Actions"),"currency":.text("USD"),"initialPriceEur":.number(10.27)]
+        precondition(AtlasNewSecurity.valid(security))
+        var invalidSecurity = security; invalidSecurity["initialPriceEur"] = .number(-1)
+        precondition(!AtlasNewSecurity.valid(invalidSecurity))
+        let securityData = try JSONEncoder().encode(AtlasWriteIntent.securityCreate(security))
+        let securityIntent = try JSONDecoder().decode(AtlasWriteIntent.self, from: securityData)
+        precondition(securityIntent == .securityCreate(security))
+        print("Verified account, transaction, assets, budget settings, and security wire types and legacy gates.")
     }
 }
