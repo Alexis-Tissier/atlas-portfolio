@@ -34,6 +34,11 @@ struct AtlasRoot: View {
     @State private var activeRecord: RecordTarget?
 
     private var pairedCapability: AtlasMobileWriteCapability? {
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("--atlas-paired-forms-test") {
+            return AtlasSyntheticPair.capability
+        }
+        #endif
         #if ATLAS_DRAFT_SYNC_UPLOADS
         if let pair = writePair, pair.2 == writeBinding { return pair.1 }
         #endif
@@ -90,6 +95,11 @@ struct AtlasRoot: View {
         if ProcessInfo.processInfo.arguments.contains("--atlas-write-form-test") {
             return { _ in }
         }
+        #if targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("--atlas-paired-forms-test") {
+            return { _ in }
+        }
+        #endif
         #endif
         guard !demo && vaultReady && !sessionPhrase.isEmpty else { return nil }
         #if ATLAS_DRAFT_SYNC_UPLOADS
@@ -100,12 +110,8 @@ struct AtlasRoot: View {
         return onWrite
     }
     private var budgetEditRecords: [String: AtlasBudgetEditRecord] {
-        #if ATLAS_DRAFT_SYNC_UPLOADS
-        if let pair = writePair, pair.2 == writeBinding, pair.1.canEditBudget {
-            return pair.1.budgetEditRecords
-        }
-        #endif
-        return [:]
+        guard let capability = pairedCapability, capability.canEditBudget else { return [:] }
+        return capability.budgetEditRecords
     }
     private var shownBudgetConflicts: [String: AtlasBudgetConflict] {
         #if ATLAS_DRAFT_SYNC_UPLOADS
@@ -265,6 +271,9 @@ struct AtlasRoot: View {
         }
         .onAppear { loadVaultStatus() }
         .task(id: phase) {
+            #if DEBUG && targetEnvironment(simulator)
+            if ProcessInfo.processInfo.arguments.contains("--atlas-paired-forms-test") { return }
+            #endif
             guard phase == .active else { return }
             followSource = await AtlasFileSync.shared.source()
             await AtlasFileSync.shared.scheduleIfPossible()
@@ -315,6 +324,11 @@ struct AtlasRoot: View {
     }
 
     private func loadVaultStatus() {
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("--atlas-paired-forms-test") {
+            snapshot = .demo; demo = true; vaultReady = true; return
+        }
+        #endif
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--atlas-reset-test-keychain") { AtlasKeychain.clear() }
         if ProcessInfo.processInfo.arguments.contains("--atlas-vault-test"),
