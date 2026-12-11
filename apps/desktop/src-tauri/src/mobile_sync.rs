@@ -294,6 +294,31 @@ mod platform {
         assert_eq!(after["packets"],json!([]),"{after:?}");
         let exported=launch(&exe,&path,&prefs,"publish_v2",None).unwrap();
         assert_eq!(exported["enabled"],true,"{exported:?}");
+        std::fs::copy(folder.join("Atlas-Perso.atlasenc"),root.join("atlas-before-edits.atlasenc")).unwrap();
+        let incoming=folder.join("Atlas-Entrantes");
+        for entry in std::fs::read_dir(root.join("later")).unwrap() {
+            let entry=entry.unwrap();
+            std::fs::copy(entry.path(),incoming.join(entry.file_name())).unwrap();
+        }
+        let inputs=launch(&exe,&path,&prefs,"pull",Some(json!({"cursor":null}))).unwrap();
+        let rows=inputs["packets"].as_array().unwrap();
+        assert_eq!(rows.len(),3);
+        let mut db=Connection::open(&path).unwrap();
+        for (i,p) in rows.iter().enumerate() {
+            let packet:Envelope=serde_json::from_value(p.clone()).unwrap();
+            let outcome=ingest(&mut db,&packet,mobile_inbox_bridge::apply).unwrap();
+            use crate::mobile_inbox::{Ingest,Receipt};
+            match (i,outcome) {
+                (0|2,Ingest::Complete{receipt:Receipt::Applied{..},duplicate:false,..})=>{},
+                (1,Ingest::Complete{receipt:Receipt::Conflict{fields},duplicate:false,..})=>{
+                    assert_eq!(fields.iter().map(|f| f.field.as_str()).collect::<Vec<_>>(),["note"]);
+                },
+                (_,other)=>panic!("unexpected budget receipt: {other:?}")
+            }
+        }
+        drop(db);
+        let revised=launch(&exe,&path,&prefs,"publish_v2",None).unwrap();
+        assert_eq!(revised["enabled"],true,"{revised:?}");
     }
 }
 

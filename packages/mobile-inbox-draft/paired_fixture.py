@@ -44,14 +44,36 @@ def setup(root: Path):
                                "amountCents":-175,"category":"Courses","nature":"Variable"}}
     }
     (cloud / INCOMING / (OP + SUFFIX)).write_bytes(seal(packet,PHRASE))
+    later = root / "later"
+    later.mkdir()
+    target = "mobile-" + OP
+    observed = {"note":"","categoryOverride":"Courses","natureOverride":"Variable","date":"2026-12-11",
+                "merchant":"Courses E2E fictives","account":"Compte courant","amountCents":-175}
+    changed_note = "Note approuvée depuis iPhone"
+    later_mutations = [
+        (222,221,{"type":"patch_record","payload":{"collection":"budget","id":target,
+                  "expected":{"note":""},"changes":{"note":changed_note}}}),
+        (223,222,{"type":"delete_record","payload":{"collection":"budget","id":target,
+                  "expected":observed}}),
+        (224,222,{"type":"delete_record","payload":{"collection":"budget","id":target,
+                  "expected":{**observed,"note":changed_note}}}),
+    ]
+    for number, dependency, mutation in later_mutations:
+        op = OP[:-3] + str(number)
+        body = {**packet,"operationId":op,"after":OP[:-3]+str(dependency),"mutation":mutation}
+        (later / (op + SUFFIX)).write_bytes(seal(body,PHRASE))
+
+
+def read_snapshot(path: Path):
+    data=path.read_bytes()
+    assert data.startswith(b"ATLAS01")
+    k=hashlib.pbkdf2_hmac("sha256",PHRASE.encode(),data[7:23],600_000,dklen=32)
+    return json.loads(AESGCM(k).decrypt(data[23:35],data[35:],b"ATLAS01"))
 
 
 def verify(root: Path):
     cloud=root/"iCloudDrive"/"Perso"
-    data=(cloud/"Atlas-Perso.atlasenc").read_bytes()
-    assert data.startswith(b"ATLAS01")
-    k=hashlib.pbkdf2_hmac("sha256",PHRASE.encode(),data[7:23],600_000,dklen=32)
-    snap=json.loads(AESGCM(k).decrypt(data[23:35],data[35:],b"ATLAS01"))
+    snap=read_snapshot(root/"atlas-before-edits.atlasenc")
     moves=[m for m in snap["movements"] if m["merchant"]=="Courses E2E fictives"]
     assert len(moves)==1 and moves[0]["amountCents"]==-175 and moves[0]["id"]=="mobile-"+OP
     m=snap["extras"]["mobileSync"]
@@ -61,7 +83,22 @@ def verify(root: Path):
     assert receipt["operationId"]==OP and receipt["deviceId"]==DEVICE
     assert receipt["receipt"]=={"state":"applied","record":"mobile-"+OP}
     assert (cloud/INCOMING/(OP+SUFFIX)).is_file()
-    print("Round trip verified: one applied receipt, one budget entry, inbox untouched.")
+    assert "budget_edit_v1" in m["features"]
+    assert m["budgetEditRecords"]["mobile-"+OP]["canDelete"] is True
+    after = read_snapshot(cloud/"Atlas-Perso.atlasenc")
+    assert not any(row["id"]=="mobile-"+OP for row in after["movements"])
+    edits=after["extras"]["mobileSync"]
+    assert "mobile-"+OP not in edits["budgetEditRecords"]
+    receipts={x["operationId"]:x["receipt"] for x in edits["receipts"]}
+    assert len(receipts)==4
+    assert receipts[OP[:-3]+"222"]["state"]=="applied"
+    conflict=receipts[OP[:-3]+"223"]
+    assert conflict["state"]=="conflict" and conflict["fields"]==[
+        {"field":"note","current":"Note approuvée depuis iPhone","proposed":None}
+    ]
+    assert receipts[OP[:-3]+"224"]["state"]=="applied"
+    assert len(list((cloud/INCOMING).glob("*.atlasop")))==4
+    print("Round trip verified: creation once, patch, stale-delete conflict, then explicit deletion.")
 
 
 if __name__=="__main__":
