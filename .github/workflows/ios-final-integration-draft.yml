@@ -37,6 +37,10 @@ jobs:
         run: |
           swiftc apps/ios/Sources/AtlasRejectionSummary.swift apps/ios/tests/write-queue/verify-rejection-summary.swift -o "$RUNNER_TEMP/receipt-summary-test"
           "$RUNNER_TEMP/receipt-summary-test"
+      - name: Verify public market quote parsing and source currency
+        run: |
+          swiftc apps/ios/Sources/AtlasMarketSearch.swift apps/ios/tests/local-csv/VerifyMarketSearch.swift -o "$RUNNER_TEMP/atlas-market-check"
+          "$RUNNER_TEMP/atlas-market-check"
       - name: Compile physical device build with paired uploads enabled, no package
         working-directory: apps/ios
         run: |
