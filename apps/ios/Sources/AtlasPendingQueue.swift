@@ -79,6 +79,7 @@ actor AtlasPendingQueue {
         var conflicts = [String: [String]]()
         var budgetConflicts = [String: AtlasBudgetConflict]()
         var rejections = [String: String]()
+        var dismissed = Set<String>()
         var resolved = Set<String>()
     }
 
@@ -106,6 +107,8 @@ actor AtlasPendingQueue {
             case .applied:
                 try files.removeItem(at: url)
                 if files.fileExists(atPath: marker.path) { try files.removeItem(at: marker) }
+                let classification = persisted.appendingPathComponent(remote.operationId + ".handled")
+                if files.fileExists(atPath: classification.path) { try files.removeItem(at: classification) }
                 progress.resolved.insert(remote.operationId)
             case .conflict, .rejected:
                 // Status/field names only, never amounts or a proposed record.
@@ -121,6 +124,11 @@ actor AtlasPendingQueue {
         for operation in available.keys where !progress.resolved.contains(operation) {
             guard let marker = readReceipt(persisted.appendingPathComponent(operation + ".json")),
                   marker.deviceId == device, marker.operationId == operation else { continue }
+            if marker.receipt.state == .conflict,
+               readHandledRevision(persisted.appendingPathComponent(operation + ".handled")) == marker.revision {
+                progress.dismissed.insert(operation)
+                continue
+            }
             switch marker.receipt.state {
             case .conflict:
                 progress.conflicts[operation] = (marker.receipt.fields ?? []).map(\.field)
@@ -138,13 +146,54 @@ actor AtlasPendingQueue {
                 let fields = live?.revision == marker.revision && live?.receipt.state == .conflict
                     ? live?.receipt.fields ?? [] : []
                 if (progress.budgetConflicts[budgetId]?.revision ?? -1) < marker.revision {
-                    progress.budgetConflicts[budgetId] = AtlasBudgetConflict(revision: marker.revision, fields: fields)
+                    progress.budgetConflicts[budgetId] = AtlasBudgetConflict(operationId: operation, revision: marker.revision, fields: fields)
                 }
             case .rejected: progress.rejections[operation] = marker.receipt.code ?? "rejected"
             case .applied: break
             }
         }
         return progress
+    }
+
+    /// Classifies only an already authenticated budget conflict. Keeps both the
+    /// local encrypted attempt and the published Windows-bound file untouched.
+    func keepPCVersion(authenticated capability: AtlasMobileWriteCapability, budgetId: String,
+                       operationId: String, revision: Int, phrase: String) throws {
+        guard capability.canEditBudget, AtlasWriteEnvelope.uuid(operationId), revision >= 0 else {
+            throw AtlasQueueError.invalidEnvelope
+        }
+        let folder = root.appendingPathComponent(capability.datasetId, isDirectory: true)
+        guard files.fileExists(atPath: folder.path) else { throw AtlasQueueError.invalidEnvelope }
+        let receipts = folder.appendingPathComponent("Receipts", isDirectory: true)
+        let device = try localDevice()
+        guard let marker = readReceipt(receipts.appendingPathComponent(operationId + ".json")),
+              marker.receipt.state == .conflict, marker.revision == revision,
+              marker.operationId == operationId && marker.deviceId == device else {
+            throw AtlasQueueError.invalidEnvelope
+        }
+        let live = capability.receipts.first { $0.deviceId == device && $0.operationId == operationId }
+        if let live, live.revision > revision || live.receipt.state != .conflict {
+            throw AtlasQueueError.invalidEnvelope
+        }
+        let encrypted = try readEnvelopeBytes(folder.appendingPathComponent(operationId + ".atlase"))
+        let envelope = try AtlasWriteCrypto.open(encrypted, phrase: phrase)
+        guard envelope.datasetId == capability.datasetId && envelope.deviceId == device && envelope.operationId == operationId else {
+            throw AtlasQueueError.invalidEnvelope
+        }
+        switch envelope.mutation {
+        case .budgetPatch(let p) where p.collection == "budget" && p.id == budgetId: break
+        case .budgetDelete(let p) where p.collection == "budget" && p.id == budgetId: break
+        default: throw AtlasQueueError.invalidEnvelope
+        }
+        try Data(String(revision).utf8).write(to: receipts.appendingPathComponent(operationId + ".handled"), options: secureWrite)
+    }
+
+    private func readHandledRevision(_ url: URL) -> Int? {
+        guard let metadata = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey]),
+              metadata.isRegularFile == true, metadata.isSymbolicLink != true,
+              let size = metadata.fileSize, (1...24).contains(size), let bytes = try? Data(contentsOf: url), bytes.count == size,
+              let text = String(data: bytes, encoding: .utf8), let revision = Int(text), revision >= 0 else { return nil }
+        return revision
     }
 
     private func readReceipt(_ url: URL) -> AtlasMobileReceipt? {
