@@ -5,8 +5,11 @@ struct AtlasMobileWriteCapability: Codable, Equatable {
     let datasetId: String
     let protocolVersion: Int
     let receipts: [AtlasMobileReceipt]
+    let features: [String]
+    let budgetEditRecords: [String: AtlasBudgetEditRecord]
+    var canEditBudget: Bool { valid && features.contains("budget_edit_v1") }
 
-    private enum Key: CodingKey { case datasetId, protocolVersion, receipts }
+    private enum Key: CodingKey { case datasetId, protocolVersion, receipts, features, budgetEditRecords }
 
     // A malformed or future capability must disable writes, not block reading the
     // rest of an otherwise valid snapshot.
@@ -16,8 +19,10 @@ struct AtlasMobileWriteCapability: Codable, Equatable {
            let version = try? c.decode(Int.self, forKey: .protocolVersion),
            let entries = try? c.decode([AtlasMobileReceipt].self, forKey: .receipts) {
             datasetId = id; protocolVersion = version; receipts = entries
+            features = (try? c.decode([String].self, forKey: .features)) ?? []
+            budgetEditRecords = (try? c.decode([String:AtlasBudgetEditRecord].self, forKey: .budgetEditRecords)) ?? [:]
         } else {
-            datasetId = ""; protocolVersion = 0; receipts = []
+            datasetId = ""; protocolVersion = 0; receipts = []; features = []; budgetEditRecords = [:]
         }
     }
 
@@ -33,8 +38,8 @@ struct AtlasMobileReceipt: Codable, Equatable {
         enum State: String, Codable { case applied, conflict, rejected }
         struct ConflictField: Codable, Equatable {
             let field: String
-            // Current/proposed values remain in the authenticated snapshot. This
-            // draft only surfaces field names, never chooses a conflict winner.
+            let current: AtlasBudgetObserved?
+            let proposed: AtlasBudgetObserved?
         }
 
         let state: State
@@ -51,4 +56,37 @@ struct AtlasMobileReceipt: Codable, Equatable {
         AtlasWriteEnvelope.uuid(operationId) && AtlasWriteEnvelope.uuid(deviceId) && revision >= 0 &&
           (receipt.fields?.count ?? 0) <= 64 && (receipt.fields?.allSatisfy { !$0.field.isEmpty && $0.field.utf8.count <= 150 } ?? true)
     }
+}
+
+enum AtlasBudgetObserved: Codable, Equatable {
+    case text(String), count(Int), unavailable
+
+    init(from decoder: Decoder) throws {
+        let box = try decoder.singleValueContainer()
+        if let s = try? box.decode(String.self) { self = .text(s) }
+        else if let n = try? box.decode(Int.self) { self = .count(n) }
+        else { self = .unavailable }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var box = encoder.singleValueContainer()
+        switch self {
+        case .text(let s): try box.encode(s)
+        case .count(let n): try box.encode(n)
+        case .unavailable: try box.encodeNil()
+        }
+    }
+
+    var description: String {
+        switch self {
+        case .text(let s): return s.isEmpty ? "Vide / automatique" : s
+        case .count(let n): return String(n)
+        case .unavailable: return "Non fourni"
+        }
+    }
+}
+
+struct AtlasBudgetConflict: Equatable {
+    let revision: Int
+    let fields: [AtlasMobileReceipt.Result.ConflictField]
 }
