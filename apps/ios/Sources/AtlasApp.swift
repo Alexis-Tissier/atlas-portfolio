@@ -236,10 +236,20 @@ struct AtlasRoot: View {
     @State private var showSync = false
     @Environment(\.scenePhase) private var phase
 
+    private var foregroundQuoteSymbols: [String] {
+        guard vaultReady, phase == .active, !demo, !hidden,
+              selected == .home || selected == .positions else { return [] }
+        #if DEBUG && targetEnvironment(simulator)
+        if AtlasAccountRecapFixture.testing { return [] }
+        #endif
+        return Set(snapshot.positions.compactMap { AtlasLocalQuotes.symbol(for: $0, in: snapshot) }).sorted()
+    }
+
     var body: some View {
         TabView(selection: $selected) {
             NavigationStack {
                 AtlasHome(snapshot: snapshot, demo: demo, hidden: hidden, onSync: { showSync = true },
+                          quoteActive: phase == .active && selected == .home, localQuotes: localQuotes,
                           onAddAccount: writeHandler == nil ? nil : { activeWrite = .account },
                           onEditAccount: writeHandler == nil ? nil : { activeRecord = .account($0) },
                           editableAccountIDs: Set(editableAccounts.keys),
@@ -408,6 +418,15 @@ struct AtlasRoot: View {
             }
         }
         .onAppear { loadVaultStatus() }
+        .task(id: foregroundQuoteSymbols) {
+            let symbols = foregroundQuoteSymbols
+            guard !symbols.isEmpty else { return }
+            await localQuotes.loadCache()
+            #if DEBUG && targetEnvironment(simulator)
+            if AtlasLocalQuotes.testing && !AtlasLocalQuotes.testingHome { return }
+            #endif
+            await localQuotes.refresh(symbols: symbols, manual: false)
+        }
         .task(id: localJournalCapability.map { $0.datasetId + ":" + String(describing: snapshot.created) }) {
             await loadLocalJournal()
         }
