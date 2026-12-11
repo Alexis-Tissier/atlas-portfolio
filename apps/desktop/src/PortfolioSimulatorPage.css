@@ -1,7 +1,7 @@
-.atlas-simulator-page { min-width: 0; }
+.atlas-simulator-page { min-width: 0; width: 100%; padding-bottom: 1.25rem; }
 .atlas-simulator-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: .75rem; }
 .atlas-simulator-note, .atlas-simulator-status { font-size: .88rem; line-height: 1.4; margin: .45rem 0; }
 .atlas-simulator-note { opacity: .8; }
 .atlas-simulator-status.card { padding: .8rem 1rem; }
-.atlas-simulator-frame { width: 100%; min-width: 0; height: clamp(590px, 76vh, 1050px); display: block; border: 1px solid #cbd5e1; border-radius: 16px; }
+.atlas-simulator-frame { width: 100%; min-width: 0; height: clamp(590px, 76vh, 1050px); display: block; border: 1px solid #cbd5e1; border-radius: 16px; box-sizing: border-box; background: #f8fafc; }
 .atlas-simulator-frame[hidden] { display: none; }

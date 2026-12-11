@@ -79,3 +79,11 @@
 .atlas-extra-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin: 8px 0; }
 .atlas-extra-grid label { display: grid; gap: 3px; align-content: end; }
 .atlas-extra-grid input { width: 100%; padding: 4px 6px; border: 1px solid #cbd5e1; border-radius: 6px; background: #f8fafc; }
+
+@media (min-width: 1024px) {
+  body { min-height: 0; height: 100vh; overflow: hidden; }
+  body > header { flex-shrink: 0; }
+  body > main { min-height: 0; }
+  #panel-inputs, #panel-outputs { min-height: 0; height: 100%; }
+}
+#panel-inputs, #panel-outputs { min-width: 0; scroll-padding-block-end: 1rem; }

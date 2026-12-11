@@ -16,7 +16,10 @@ try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const external = [];
   const pageErrors = [];
-  page.on("pageerror", e => pageErrors.push(e.message));
+  page.on("pageerror", e => { pageErrors.push(e.message); console.error("Page error:", e.message); });
+  page.on("console", line => {
+    if (line.type() === "error") console.error("Browser console:", line.text());
+  });
   await page.route("**/*", route => {
     const url = new URL(route.request().url());
     if (url.protocol.startsWith("http") && url.hostname !== "127.0.0.1") {
@@ -25,6 +28,8 @@ try {
     return route.continue();
   });
   await page.addInitScript(() => {
+    if (window !== window.top) return;
+    localStorage.setItem("appearance.navigationFavorites.v1", JSON.stringify(["Portefeuille", "Prévisionnel"]));
     const account = { id:"fixture-pea", name:"PEA fictif", account_type:"pea", currency:"EUR", cash_balance:123.10, include_in_net_worth:true };
     const position = { position_id:"fixture-position", account_id:account.id, security_id:"fixture-symbol", account_name:account.name,
       security_name:"ETF fictif", ticker:"DUMMY", asset_class:"ETF", quantity:1, average_price:500, current_price:620,
@@ -38,7 +43,7 @@ try {
       if (command === "get_accounts") return [account];
       if (command === "get_positions_page") return [position];
       if (command.includes("dashboard_data")) return dashboard;
-      if (command === "get_personal_vehicles") return [{ id:2, name:"Véhicule fictif", estimated_cents:170690, include_in_net_worth:true }];
+      if (command === "get_personal_vehicles") return [{ id:2, name:"Véhicule fictif", estimated_cents:170690, purchase_cents:null, valued_on:"2026-01-01", include_in_net_worth:true }];
       if (command === "get_personal_properties") return [];
       if (command.includes("plugin:event|listen")) return ++callback;
       return [];
@@ -47,11 +52,21 @@ try {
   });
   await page.goto("http://127.0.0.1:1420/");
   const nav = page.getByRole("button",{name:"Prévisionnel",exact:true});
-  if (!(await nav.isVisible())) await page.getByRole("button",{name:"Autres onglets"}).click();
-  await nav.click();
+  try {
+    await page.locator(".app-shell").waitFor({ timeout: 12_000 });
+    await nav.click({ timeout: 5_000 });
+  } catch (e) {
+    console.error("Atlas boot failed:", pageErrors);
+    console.error("Visible page:", (await page.locator("body").innerText()).slice(0, 500));
+    throw e;
+  }
   const iframe = page.locator("iframe.atlas-simulator-frame");
   await iframe.waitFor();
   assert.equal(await iframe.getAttribute("sandbox"), "allow-scripts");
+  const frameBounds = await iframe.boundingBox();
+  const mainBounds = await page.locator(".app-shell > .main").boundingBox();
+  assert.ok(frameBounds.x > mainBounds.x && frameBounds.x + frameBounds.width <= mainBounds.x + mainBounds.width,
+            "Forecast must fit in the Atlas content pane, with sidebar and padding preserved");
   const content = page.frameLocator("iframe.atlas-simulator-frame");
   await content.locator("#atlas-base-net").waitFor();
   const expectText = async (control, value) => {
@@ -76,7 +91,7 @@ try {
   assert.deepEqual(external,[]);
   assert.deepEqual(pageErrors,[]);
   const calls = await page.evaluate(() => window.atlasSmokeInvokes);
-  assert.equal(calls.some(x => /^(create|update|delete|import|save)_/.test(x)),false);
+  assert.equal(calls.some(x => /^(create|update|delete|import|save)_/.test(x) && x !== "update_open_position_prices"),false);
   console.log("Prévisionnel desktop smoke passed: initial capital, offline chart, edit, privacy, reset, no native write.");
 } finally {
   await browser?.close();

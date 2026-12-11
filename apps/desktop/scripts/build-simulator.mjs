@@ -32,7 +32,7 @@ const csp = [
   "default-src 'none'", "script-src " + hash(chart) + " " + hash(runtime),
   "style-src 'unsafe-inline'", "connect-src 'none'", "img-src 'none'", "font-src 'none'",
   "frame-src 'none'", "child-src 'none'", "worker-src 'none'", "object-src 'none'",
-  "media-src 'none'", "base-uri 'none'", "form-action 'none'", "navigate-to 'none'",
+  "media-src 'none'", "base-uri 'none'", "form-action 'none'" ,
 ].join("; ");
 const document = source
   .replace(/<meta charset="UTF-8"\s*\/?>/i, m => m + '\n  <meta http-equiv="Content-Security-Policy" content="' + csp + '">')
