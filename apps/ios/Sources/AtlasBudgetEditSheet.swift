@@ -2,7 +2,7 @@ import SwiftUI
 
 struct AtlasBudgetEditSheet: View {
     let movement: AtlasMovement
-    let record: AtlasBudgetEditRecord
+    @State private var record: AtlasBudgetEditRecord
     let conflict: AtlasBudgetConflict?
     let categories: [String]
     let hidden: Bool
@@ -15,7 +15,8 @@ struct AtlasBudgetEditSheet: View {
 
     init(movement: AtlasMovement, record: AtlasBudgetEditRecord, conflict: AtlasBudgetConflict?,
          categories: [String], hidden: Bool, submit: @escaping (AtlasWriteIntent) async throws -> Void) {
-        self.movement = movement; self.record = record; self.conflict = conflict
+        self.movement = movement; self.conflict = conflict
+        _record = State(initialValue: record)
         self.categories = categories; self.hidden = hidden; self.submit = submit
         _draft = State(initialValue: record.fields)
     }
