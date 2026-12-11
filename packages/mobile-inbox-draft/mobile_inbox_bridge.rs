@@ -8,6 +8,8 @@ mod budget_settings;
 mod security_edits;
 #[path="transaction_import.rs"]
 mod transaction_import;
+#[path="budget_import.rs"]
+mod budget_import;
 
 // Compiled in tests only while the real file reader and mobile forms are being wired.
 use crate::{
@@ -81,6 +83,7 @@ pub fn apply(c: &Transaction<'_>, packet: &Envelope) -> Result<Receipt, String> 
         Mutation::CreateAsset(input) => asset_edits::create(c,input),
         Mutation::CreateSecurity(input) => security_edits::create(c,id,input),
         Mutation::ImportTransactions(input) => transaction_import::import(c,id,input),
+        Mutation::ImportBudget(input) => budget_import::apply(c,id,input),
         Mutation::CreateBudgetOperation(input) => {
             let Ok(b) = serde_json::from_value::<BudgetOperation>(input.clone()) else {
                 return Ok(rejected("invalid_budget_entry"));
