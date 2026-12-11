@@ -84,6 +84,21 @@ import Foundation
         let remaining = try await reconstructed.count(datasetId: dataset)
         precondition(accepted.resolved == [operation] && remaining == 0)
         precondition(FileManager.default.fileExists(atPath: dest.path), "iPhone may not delete published payload")
+        let cash = AtlasWriteIntent.cash(.init(transaction_type: "deposit", date: "2026-12-11",
+             from_account_id: nil, to_account_id: "a", security_id: nil, amount: 125.32, note: nil))
+        _ = try await reconstructed.enqueue(cash, datasetId: dataset, operationId: operation, phrase: phrase)
+        let reopenedQueue = AtlasPendingQueue(root: queueFolder)
+        let page = try await reopenedQueue.recentTransactions(authenticated: capability(dataset), phrase: phrase)
+        precondition(page.rows.count == 1 && page.rows[0].scope == ["a"] && page.rows[0].amount == 125.32 && page.rows[0].status == .pending)
+        let foreignPage = try await reopenedQueue.recentTransactions(authenticated: capability(foreign), phrase: phrase)
+        let wrongKeyPage = try await reopenedQueue.recentTransactions(authenticated: capability(dataset), phrase: "wrong valid-length phrase")
+        let appliedPage = try await reopenedQueue.recentTransactions(authenticated: capability(dataset, "applied", revision: 1), phrase: phrase)
+        precondition(foreignPage.rows.isEmpty && wrongKeyPage.rows.isEmpty && appliedPage.rows.isEmpty)
+        _ = try await reopenedQueue.resolve(authenticated: capability(dataset, "rejected", revision: 2), phrase: phrase)
+        let rejectedPage = try await reopenedQueue.recentTransactions(authenticated: capability(dataset), phrase: phrase)
+        precondition(rejectedPage.rows.first?.status == .rejected)
+        let protectedCount = try await reopenedQueue.count(datasetId: dataset)
+        precondition(protectedCount == 1)
         print("Draft integration verified: coordinated no-replacement write, authentic matching receipt only, persistent unresolved conflict; denied scope and bookmark renewal preserve queued bytes, no cloud touched.")
     }
 }
