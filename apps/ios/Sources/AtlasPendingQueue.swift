@@ -77,6 +77,7 @@ actor AtlasPendingQueue {
 
     struct ReceiptProgress: Equatable {
         var conflicts = [String: [String]]()
+        var budgetConflicts = [String: AtlasBudgetConflict]()
         var rejections = [String: String]()
         var resolved = Set<String>()
     }
@@ -108,14 +109,37 @@ actor AtlasPendingQueue {
                 progress.resolved.insert(remote.operationId)
             case .conflict, .rejected:
                 // Status/field names only, never amounts or a proposed record.
-                try JSONEncoder().encode(remote).write(to: marker, options: secureWrite)
+                let names = remote.receipt.fields?.map {
+                    AtlasMobileReceipt.Result.ConflictField(field: $0.field, current: nil, proposed: nil)
+                }
+                let metadata = AtlasMobileReceipt(operationId: remote.operationId, deviceId: device, revision: remote.revision,
+                    receipt: .init(state: remote.receipt.state, fields: names, code: remote.receipt.code))
+                try JSONEncoder().encode(metadata).write(to: marker, options: secureWrite)
             }
         }
+        let liveReceipts = Dictionary(uniqueKeysWithValues: capability.receipts.filter { $0.deviceId == device }.map { ($0.operationId, $0) })
         for operation in available.keys where !progress.resolved.contains(operation) {
             guard let marker = readReceipt(persisted.appendingPathComponent(operation + ".json")),
                   marker.deviceId == device, marker.operationId == operation else { continue }
             switch marker.receipt.state {
-            case .conflict: progress.conflicts[operation] = (marker.receipt.fields ?? []).map(\.field)
+            case .conflict:
+                progress.conflicts[operation] = (marker.receipt.fields ?? []).map(\.field)
+                guard capability.canEditBudget, let localURL = available[operation],
+                      let encrypted = try? readEnvelopeBytes(localURL),
+                      let local = try? AtlasWriteCrypto.open(encrypted, phrase: phrase),
+                      local.datasetId == capability.datasetId && local.deviceId == device && local.operationId == operation else { continue }
+                let budgetId: String
+                switch local.mutation {
+                case .budgetPatch(let p) where p.collection == "budget": budgetId = p.id
+                case .budgetDelete(let p) where p.collection == "budget": budgetId = p.id
+                default: continue
+                }
+                let live = liveReceipts[operation]
+                let fields = live?.revision == marker.revision && live?.receipt.state == .conflict
+                    ? live?.receipt.fields ?? [] : []
+                if (progress.budgetConflicts[budgetId]?.revision ?? -1) < marker.revision {
+                    progress.budgetConflicts[budgetId] = AtlasBudgetConflict(revision: marker.revision, fields: fields)
+                }
             case .rejected: progress.rejections[operation] = marker.receipt.code ?? "rejected"
             case .applied: break
             }
