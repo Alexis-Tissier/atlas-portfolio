@@ -582,7 +582,7 @@ struct AtlasRoot: View {
 
     #if ATLAS_DRAFT_SYNC_UPLOADS
     private var draftWriteSettings: some View {
-        Section("Édition iPhone · essai") {
+        Section("Édition sur l’iPhone") {
             if let pair = writePair {
                 Toggle("Autoriser les saisies sur cet iPhone", isOn: Binding(
                     get: { writeBinding == pair.2 },
