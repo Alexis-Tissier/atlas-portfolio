@@ -189,6 +189,7 @@ struct AtlasHome: View {
                                 Button { onEditAccount(account) } label: { accountTile(account) }
                                     .buttonStyle(.plain)
                                     .accessibilityHint("Modifier ce compte")
+                                    .accessibilityIdentifier("atlasEditAccount-" + account.id)
                             } else { accountTile(account) }
                         }
                     }
@@ -204,6 +205,7 @@ struct AtlasHome: View {
                                 if let onEditAsset, editableAssetIDs.contains(asset.id) {
                                     Button { onEditAsset(asset) } label: { assetRow(asset) }.buttonStyle(.plain)
                                         .accessibilityHint("Modifier ce bien")
+                                    .accessibilityIdentifier("atlasEditAsset-" + asset.id)
                                 } else { assetRow(asset) }
                                 if asset.id != extras.assets.last?.id { Divider().padding(.leading, 50) }
                             }
@@ -448,7 +450,7 @@ struct AtlasTrades: View {
                                 transactionDetail(t)
                             } label: {
                                 transactionRow(t)
-                            }
+                            }.accessibilityIdentifier("atlasTransactionRow-" + t.id)
                         }
                     } header: {
                         Label(AtlasChartMath.date(day).map { AtlasChartMath.label($0, wide: true) } ?? day, systemImage: "circle.fill")
@@ -804,7 +806,7 @@ struct AtlasBudget: View {
                     Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
                 }
                 .contentShape(Rectangle())
-            }.buttonStyle(.plain)
+            }.buttonStyle(.plain).accessibilityIdentifier("atlasEditBudget-" + m.id)
         } else { row }
     }
 
