@@ -18,6 +18,45 @@ struct AtlasRoot: View {
     // Missing in normal builds until the integration is verified.
     var onWrite: ((AtlasWriteIntent) async throws -> Void)? = nil
     @State private var activeWrite: AtlasWriteSheetKind?
+    private enum RecordTarget: Identifiable {
+        case account(AtlasAccount), trade(AtlasTrade)
+        var id: String {
+            switch self { case .account(let a): return "account:" + a.id; case .trade(let t): return "trade:" + t.id }
+        }
+    }
+    @State private var activeRecord: RecordTarget?
+
+    private var pairedCapability: AtlasMobileWriteCapability? {
+        #if ATLAS_DRAFT_SYNC_UPLOADS
+        if let pair = writePair, pair.2 == writeBinding { return pair.1 }
+        #endif
+        return nil
+    }
+    private var editableAccounts: [String: AtlasAccountEditRecord] {
+        guard let c = pairedCapability, c.canEditAccounts else { return [:] }
+        return c.accountEditRecords.filter { $0.value.valid }
+    }
+    private var editableTransactions: [String: AtlasTransactionEditRecord] {
+        guard let c = pairedCapability, c.canEditTransactions else { return [:] }
+        return c.transactionEditRecords.filter { $0.value.valid }
+    }
+    private var securityChoices: [AtlasMobileSecurity] {
+        var items: [String:AtlasMobileSecurity] = [:]
+        for position in snapshot.positions {
+            if let id = position.security, !id.isEmpty {
+                items[id] = .init(id: id, name: position.name, ticker: position.ticker)
+            }
+        }
+        for trade in snapshot.extras?.trades ?? [] {
+            if let id = trade.security, let name = trade.name, items[id] == nil, !id.isEmpty {
+                items[id] = .init(id: id, name: name, ticker: trade.ticker ?? "")
+            }
+        }
+        for entry in pairedCapability?.securityCatalogue ?? [] where !entry.id.isEmpty && !entry.name.isEmpty {
+            items[entry.id] = entry
+        }
+        return items.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
     #if ATLAS_DRAFT_SYNC_UPLOADS
     @AppStorage("atlas.mobile.write.binding") private var writeBinding = ""
     @State private var writePendingCount = 0
@@ -102,7 +141,9 @@ struct AtlasRoot: View {
         TabView(selection: $selected) {
             NavigationStack {
                 AtlasHome(snapshot: snapshot, demo: demo, hidden: hidden, onSync: { showSync = true },
-                          onAddAccount: writeHandler == nil ? nil : { activeWrite = .account })
+                          onAddAccount: writeHandler == nil ? nil : { activeWrite = .account },
+                          onEditAccount: writeHandler == nil ? nil : { activeRecord = .account($0) },
+                          editableAccountIDs: Set(editableAccounts.keys))
                     .toolbar {
                         ToolbarItem(placement: .principal) {
                             HStack(spacing: 8) {
@@ -127,7 +168,8 @@ struct AtlasRoot: View {
             NavigationStack { AtlasPositions(snapshot: snapshot, demo: demo, hidden: hidden) }
                 .tabItem { Label(AtlasTab.positions.name, systemImage: AtlasTab.positions.icon) }.tag(AtlasTab.positions)
             NavigationStack {
-                AtlasTrades(snapshot: snapshot, hidden: hidden)
+                AtlasTrades(snapshot: snapshot, hidden: hidden, editableTransactionIDs: Set(editableTransactions.keys),
+                            onEditTransaction: writeHandler == nil ? nil : { activeRecord = .trade($0) })
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
                             if writeHandler != nil { writeAction(.transaction, "atlasAddTransaction") }
@@ -163,8 +205,25 @@ struct AtlasRoot: View {
         }
         .sheet(item: $activeWrite) { kind in
             if let submit = writeHandler {
-                AtlasWriteSheet(kind: kind, snapshot: snapshot, submit: submit)
+                AtlasWriteSheet(kind: kind, snapshot: snapshot, catalogue: pairedCapability?.securityCatalogue ?? [], submit: submit)
                     .overlay { if phase != .active { privateCover } }
+            }
+        }
+        .sheet(item: $activeRecord) { target in
+            if let submit = writeHandler {
+                Group {
+                    switch target {
+                    case .account(let a):
+                        if let record = editableAccounts[a.id] {
+                            AtlasAccountEditSheet(account: a, record: record, submit: submit)
+                        }
+                    case .trade(let t):
+                        if let record = editableTransactions[t.id] {
+                            AtlasTransactionEditSheet(trade: t, record: record, accounts: snapshot.accounts,
+                                                      securities: securityChoices, submit: submit)
+                        }
+                    }
+                }.overlay { if phase != .active { privateCover } }
             }
         }
         .onAppear { loadVaultStatus() }
@@ -420,6 +479,26 @@ struct AtlasRoot: View {
         case .budgetDelete(let p):
             guard p.collection == "budget", let current = budgetEditRecords[p.id]?.confirmedDelete,
                   current == p.expected else { throw AtlasQueueError.invalidEnvelope }
+        case .recordPatch(let p):
+            let allowed: Set<String>
+            let current: [String: AtlasRecordValue]?
+            switch p.collection {
+            case "accounts":
+                allowed = ["name", "accountType", "included"]; current = editableAccounts[p.id]?.fields
+            case "transactions":
+                allowed = ["note"]; current = editableTransactions[p.id]?.fields
+            default: throw AtlasQueueError.invalidEnvelope
+            }
+            guard let current, !p.changes.isEmpty, Set(p.expected.keys) == Set(p.changes.keys),
+                  Set(p.changes.keys).isSubset(of: allowed),
+                  p.expected.allSatisfy({ current[$0.key] == $0.value }) else { throw AtlasQueueError.invalidEnvelope }
+        case .recordReplace(let p):
+            guard p.collection == "transactions", let current = editableTransactions[p.id], current.canEditFinancial,
+                  p.expected == current.fields, Set(p.values.keys) == Set(current.fields.keys),
+                  p.values != p.expected else { throw AtlasQueueError.invalidEnvelope }
+        case .recordDelete(let p):
+            guard p.collection == "transactions", let current = editableTransactions[p.id], current.canDelete,
+                  p.expected == current.fields else { throw AtlasQueueError.invalidEnvelope }
         default: break
         }
         let queue = try AtlasPendingQueue.appLocal()
