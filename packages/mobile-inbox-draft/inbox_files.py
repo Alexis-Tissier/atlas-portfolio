@@ -167,3 +167,12 @@ def advertise(conn: sqlite3.Connection, extras: dict):
         extras["mobileSync"].update(_portfolio_edit_records(conn))
         extras["mobileSync"]["features"] += ["account_edit_v1","transaction_edit_v1","asset_edit_v1"]
         extras["mobileSync"]["assetEditRecords"] = _asset_edit_records(conn,tables)
+
+    if "budget_state" in tables:
+        b=conn.execute("SELECT payload FROM budget_state WHERE id=1").fetchone()
+        if b:
+            raw=json.loads(b[0])
+            fields={k:raw.get(k) for k in ("rules","merchants","categories")}
+            if all(isinstance(v,list) for v in fields.values()):
+                extras["mobileSync"]["features"].append("budget_settings_v1")
+                extras["mobileSync"]["budgetSettings"]={"id":"budget-settings-v1","fields":fields}

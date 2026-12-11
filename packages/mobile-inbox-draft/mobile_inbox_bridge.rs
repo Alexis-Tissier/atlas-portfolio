@@ -2,6 +2,8 @@
 mod ledger_edits;
 #[path="asset_edits.rs"]
 mod asset_edits;
+#[path="budget_settings.rs"]
+mod budget_settings;
 
 // Compiled in tests only while the real file reader and mobile forms are being wired.
 use crate::{
@@ -104,6 +106,7 @@ pub fn apply(c: &Transaction<'_>, packet: &Envelope) -> Result<Receipt, String> 
             save_budget_to(c,budget)?;
             Ok(applied(id))
         }
+        Mutation::PatchRecord(p) if matches!(p.collection, Collection::Budget) && p.id=="budget-settings-v1" => budget_settings::patch(c, p),
         Mutation::PatchRecord(p) if matches!(p.collection, Collection::Budget) => patch_budget(c, p),
         Mutation::PatchRecord(p) if matches!(p.collection, Collection::Accounts) => ledger_edits::patch_account(c,p),
         Mutation::PatchRecord(p) if matches!(p.collection,Collection::Assets) => asset_edits::patch(c,p),
