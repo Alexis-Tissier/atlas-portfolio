@@ -90,12 +90,13 @@ actor AtlasPendingQueue {
               (1...128).contains(limit) else { throw AtlasQueueError.invalidIdentifier }
         let folder = root.appendingPathComponent(datasetId, isDirectory: true)
         guard files.fileExists(atPath: folder.path) else { return [] }
+        let device = try localDevice()
         let page = try pendingFiles(folder).filter { url in
             afterOperationId.map { url.deletingPathExtension().lastPathComponent > $0 } ?? true
         }.prefix(limit)
         return try page.map { url in
             Pending(operationId: url.deletingPathExtension().lastPathComponent,
-                    encrypted: try readEnvelopeBytes(url))
+                    encrypted: try readEnvelopeBytes(url), deviceId: device)
         }
     }
 
