@@ -47,7 +47,7 @@ private struct Metrics: View {
         }.padding(.vertical, 4)
     }
 }
-private struct HistoryChart: View {
+struct HistoryChart: View {
     private struct Observation: Identifiable {
         let date: Date, value: Double
         let reconstructed: Bool
@@ -166,6 +166,7 @@ struct AtlasHome: View {
     var onAddAccount: (() -> Void)? = nil
     var onEditAccount: ((AtlasAccount) -> Void)? = nil
     var editableAccountIDs: Set<String> = []
+    var accountPending = AtlasPendingQueue.TransactionPage()
     var onAddAsset: (() -> Void)? = nil
     var onEditAsset: ((AtlasAsset) -> Void)? = nil
     var editableAssetIDs: Set<String> = []
@@ -185,12 +186,20 @@ struct AtlasHome: View {
                     }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 146), spacing: 9)], spacing: 9) {
                         ForEach(snapshot.accounts) { account in
-                            if editableAccountIDs.contains(account.id), let onEditAccount {
-                                Button { onEditAccount(account) } label: { accountTile(account) }
-                                    .buttonStyle(.plain)
-                                    .accessibilityHint("Modifier ce compte")
-                                    .accessibilityIdentifier("atlasEditAccount-" + account.id)
-                            } else { accountTile(account) }
+                            let edit: (() -> Void)? = editableAccountIDs.contains(account.id)
+                                ? onEditAccount.map { action in { action(account) } } : nil
+                            NavigationLink {
+                                AtlasAccountRecapView(account: account, snapshot: snapshot, hidden: hidden,
+                                    pending: accountPending.rows, pendingLimited: accountPending.limited, onEdit: edit)
+                            } label: {
+                                accountTile(account)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Ouvrir le récapitulatif du compte")
+                            .accessibilityIdentifier("atlasAccountRecap-" + account.id)
+                            .contextMenu {
+                                if let edit { Button("Modifier le compte", systemImage: "pencil", action: edit) }
+                            }
                         }
                     }
                 }
