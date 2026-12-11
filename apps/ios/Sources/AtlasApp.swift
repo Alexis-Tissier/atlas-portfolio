@@ -235,6 +235,57 @@ struct AtlasRoot: View {
     @State private var resetting = false
     @State private var showSync = false
     @Environment(\.scenePhase) private var phase
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    private var usesInsetSelectionBar: Bool {
+        if #available(iOS 26.0, *) { return horizontalSizeClass == .compact }
+        return false
+    }
+
+    @available(iOS 26.0, *)
+    private var insetSelectionBar: some View {
+        HStack(spacing: 0) {
+            ForEach([AtlasTab.home, .positions, .transactions, .performance, .budget], id: \.self) { tab in
+                let active = selected == tab
+                Button {
+                    selected = tab
+                } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: tab.icon)
+                            .font(.system(size: 19, weight: .semibold))
+                            .accessibilityHidden(true)
+                        Text(tab.name)
+                            .font(.system(size: 10, weight: .medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                            .padding(.horizontal, 2)
+                    }
+                    .foregroundStyle(active ? AtlasTheme.brand : Color.primary)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background {
+                        if active {
+                            Capsule()
+                                .fill(AtlasTheme.brand.opacity(0.13))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 4)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tab.name)
+                .accessibilityAddTraits(active ? .isSelected : [])
+                .accessibilityIdentifier("atlasTab-\(tab)")
+            }
+        }
+        .padding(4)
+        .glassEffect(.regular, in: .capsule)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("atlasGlassTabBar")
+    }
 
     var body: some View {
         TabView(selection: $selected) {
@@ -266,11 +317,13 @@ struct AtlasRoot: View {
                         }
                     }
             }
-            .tabItem { Label(AtlasTab.home.name, systemImage: AtlasTab.home.icon) }.tag(AtlasTab.home)
+            .toolbar(usesInsetSelectionBar ? .hidden : .automatic, for: .tabBar)
+                .tabItem { Label(AtlasTab.home.name, systemImage: AtlasTab.home.icon) }.tag(AtlasTab.home)
             NavigationStack {
                 AtlasPositions(snapshot: snapshot, demo: demo, hidden: hidden,
                                active: phase == .active && selected == .positions, localQuotes: localQuotes)
             }
+                .toolbar(usesInsetSelectionBar ? .hidden : .automatic, for: .tabBar)
                 .tabItem { Label(AtlasTab.positions.name, systemImage: AtlasTab.positions.icon) }.tag(AtlasTab.positions)
             NavigationStack {
                 AtlasTrades(snapshot: snapshot, hidden: hidden, editableTransactionIDs: Set(editableTransactions.keys),
@@ -300,6 +353,7 @@ struct AtlasRoot: View {
                         }
                     }
             }
+                .toolbar(usesInsetSelectionBar ? .hidden : .automatic, for: .tabBar)
                 .tabItem { Label(AtlasTab.transactions.name, systemImage: AtlasTab.transactions.icon) }.tag(AtlasTab.transactions)
             NavigationStack {
                 AtlasPerformance(snapshot: snapshot, hidden: hidden)
@@ -312,6 +366,7 @@ struct AtlasRoot: View {
                         }
                     }
             }
+                .toolbar(usesInsetSelectionBar ? .hidden : .automatic, for: .tabBar)
                 .tabItem { Label(AtlasTab.performance.name, systemImage: AtlasTab.performance.icon) }.tag(AtlasTab.performance)
             NavigationStack {
                 AtlasBudget(snapshot: snapshot, hidden: hidden, editRecords: budgetEditRecords,
@@ -337,7 +392,13 @@ struct AtlasRoot: View {
                         }
                     }
             }
+                .toolbar(usesInsetSelectionBar ? .hidden : .automatic, for: .tabBar)
                 .tabItem { Label(AtlasTab.budget.name, systemImage: AtlasTab.budget.icon) }.tag(AtlasTab.budget)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if #available(iOS 26.0, *), usesInsetSelectionBar {
+                insetSelectionBar
+            }
         }
         .background { AtlasBackground() }
         .overlay {
