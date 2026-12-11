@@ -6,12 +6,17 @@ struct AtlasAccountRecapView: View {
     let hidden: Bool
     var pending: [AtlasLocalTransaction]
     var pendingLimited: Bool
+    let demo: Bool
+    @ObservedObject var localQuotes: AtlasLocalQuotes
     var onEdit: (() -> Void)? = nil
 
     private var fmt: AtlasFormat { .init(hidden: hidden) }
 
     var body: some View {
         let data = AtlasAccountRecap(account: account, snapshot: snapshot)
+        let coverage = !demo && !hidden
+            ? AtlasAccountQuoteProjection.build(snapshot: snapshot, quotes: localQuotes.quotes).accounts[account.id]
+            : nil
         let queued = Array(pending.filter { $0.scope.contains(account.id) }.prefix(4))
         List {
             AtlasScreenLead(kicker: "MES COMPTES", heading: account.name,
@@ -22,6 +27,16 @@ struct AtlasAccountRecapView: View {
                     .accessibilityIdentifier("atlasAccountRecapTotal")
                 LabeledContent("Positions valorisées", value: fmt.money(data.positionValue))
                 LabeledContent("Liquidités", value: fmt.money(data.cash))
+            }
+            if let coverage, let estimate = coverage.total(against: data.total) {
+                Section("Estimation iPhone") {
+                    LabeledContent("Valeur totale estimée", value: fmt.money(estimate)).font(.headline)
+                        .accessibilityIdentifier("atlasAccountQuoteEstimate")
+                    LabeledContent("Positions estimées", value: fmt.money(data.positionValue + coverage.delta))
+                    Text(coverage.sourceLabel()).font(.footnote).foregroundStyle(.secondary)
+                    Text("Cours éventuellement différés. Liquidités et historique restent ceux du PC.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
             }
             if hidden {
                 Section("Historique") {
