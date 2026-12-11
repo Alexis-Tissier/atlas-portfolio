@@ -115,7 +115,7 @@ struct AtlasBankCSV {
         return (result,dups)
     }
     static func parse(_ sheets:[Sheet], date1904:Bool=false) throws -> Preview {
-        let prioritized=sheets.filter{norm($0.name)=="OPERATIONS"}+sheets.filter{norm($0.name)!="OPERATIONS"}
+        let prioritized=sheets.filter{norm($0.name) == "OPERATIONS"} + sheets.filter{norm($0.name) != "OPERATIONS"}
         var all:[Row]=[], rules:[Rule]=[], merchants:[Merchant]=[], categories:[String]=[], warnings:[String]=[]
         var found=false, duplicates=0
         for sheet in prioritized {
