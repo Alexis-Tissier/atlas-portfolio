@@ -1,3 +1,5 @@
+#[path="desktop_guards.rs"]
+pub mod desktop_guards;
 // Draft protocol engine. Nothing invokes this module in Atlas 0.1.20.
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};

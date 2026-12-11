@@ -33,6 +33,7 @@ jobs:
       - shell: pwsh
         run: |
           Copy-Item packages/mobile-inbox-draft/mobile_inbox.rs apps/desktop/src-tauri/src/mobile_inbox.rs
+          Copy-Item packages/mobile-inbox-draft/desktop_guards.rs apps/desktop/src-tauri/src/desktop_guards.rs
           Copy-Item packages/mobile-inbox-draft/mobile_inbox_bridge.rs apps/desktop/src-tauri/src/mobile_inbox_bridge.rs
           Add-Content apps/desktop/src-tauri/src/lib.rs "`n#[cfg(test)]`nmod mobile_inbox;`n#[cfg(test)]`nmod mobile_inbox_bridge;"
           cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib mobile_inbox
