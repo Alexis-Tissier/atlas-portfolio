@@ -13,8 +13,12 @@ fn digest(bytes: &[u8])->String {
 fn link_anchor(link:&BudgetLink)->String{
     digest(&serde_json::to_vec(link).expect("only scalar budget link fields"))
 }
-fn preview_anchor(link:&BudgetLink,p:&BudgetSyncPreview)->String{
-    digest(&serde_json::to_vec(&(link_anchor(link),p)).expect("only scalar budget preview fields"))
+fn preview_anchor(link:&BudgetLink,p:&BudgetSyncPreview,rows:&[Value])->String{
+    let fields=rows.iter().map(|o|json!({
+        "id":o["id"],"date":o["date"],"amountCents":o["amountCents"],
+        "livretA":crate::budget_is_livret_a(o)
+    })).collect::<Vec<_>>();
+    digest(&serde_json::to_vec(&(link_anchor(link),p,fields)).expect("only scalar budget preview fields"))
 }
 fn valid_anchor(s:&str)->bool{
     s.len()==16 && s.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f'))
@@ -25,8 +29,8 @@ pub fn snapshot(c:&Connection)->Result<Value,String>{
     let setup=json!({"source":link.source,"currentId":link.current_id,"savingsId":link.savings_id,"cutoff":link.cutoff,
         "anchor":link_anchor(&link)});
     let preview=match budget_pending(c,&link){
-        Ok((p,_))=>json!({"count":p.count,"currentDelta":p.current_delta,"savingsDelta":p.savings_delta,
-            "anchor":preview_anchor(&link,&p),"blocked":p.blocked}),
+        Ok((p,rows))=>json!({"count":p.count,"currentDelta":p.current_delta,"savingsDelta":p.savings_delta,
+            "anchor":preview_anchor(&link,&p,&rows),"blocked":p.blocked}),
         Err(_)=>json!({"count":0,"currentDelta":0,"savingsDelta":0,"anchor":null,
             "blocked":"Le PC n’a pas pu vérifier les opérations à rapprocher. Rien n’a été appliqué."}),
     };
@@ -64,9 +68,9 @@ pub fn apply(c:&Transaction<'_>,id:String,raw:&Value)->Result<Receipt,String>{
     let Ok(a)=serde_json::from_value::<ApplyLink>(raw.clone()) else{return Ok(super::rejected("invalid_budget_link"));};
     if !valid_anchor(&a.anchor){return Ok(super::rejected("invalid_budget_link"));}
     let Some(link)=read_budget_link(c)? else{return Ok(super::rejected("budget_link_outdated"));};
-    let Ok((p,_))=budget_pending(c,&link) else{return Ok(super::rejected("budget_link_blocked"));};
+    let Ok((p,rows))=budget_pending(c,&link) else{return Ok(super::rejected("budget_link_blocked"));};
     if p.blocked.is_some(){return Ok(super::rejected("budget_link_blocked"));}
-    if p.count==0 || preview_anchor(&link,&p)!=a.anchor{return Ok(super::rejected("budget_link_outdated"));}
+    if p.count==0 || preview_anchor(&link,&p,&rows)!=a.anchor{return Ok(super::rejected("budget_link_outdated"));}
     if apply_budget_sync(c,p.ids,p.current_delta,p.savings_delta).is_err(){return Ok(super::rejected("budget_link_outdated"));}
     Ok(super::applied(id))
 }
