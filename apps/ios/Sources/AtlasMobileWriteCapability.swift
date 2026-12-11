@@ -87,6 +87,7 @@ enum AtlasBudgetObserved: Codable, Equatable {
 }
 
 struct AtlasBudgetConflict: Equatable {
+    let operationId: String
     let revision: Int
     let fields: [AtlasMobileReceipt.Result.ConflictField]
 }
