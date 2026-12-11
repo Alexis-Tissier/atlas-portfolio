@@ -13,6 +13,7 @@ struct AtlasRoot: View {
     // Missing in normal builds until the integration is verified.
     var onWrite: ((AtlasWriteIntent) async throws -> Void)? = nil
     @State private var activeWrite: AtlasWriteSheetKind?
+    @StateObject private var localQuotes = AtlasLocalQuotes()
     @State private var localJournalDataset: String?
     @State private var localJournal = AtlasPendingQueue.TransactionPage()
     @State private var localJournalGeneration = UUID()
@@ -266,7 +267,10 @@ struct AtlasRoot: View {
                     }
             }
             .tabItem { Label(AtlasTab.home.name, systemImage: AtlasTab.home.icon) }.tag(AtlasTab.home)
-            NavigationStack { AtlasPositions(snapshot: snapshot, demo: demo, hidden: hidden) }
+            NavigationStack {
+                AtlasPositions(snapshot: snapshot, demo: demo, hidden: hidden,
+                               active: phase == .active && selected == .positions, localQuotes: localQuotes)
+            }
                 .tabItem { Label(AtlasTab.positions.name, systemImage: AtlasTab.positions.icon) }.tag(AtlasTab.positions)
             NavigationStack {
                 AtlasTrades(snapshot: snapshot, hidden: hidden, editableTransactionIDs: Set(editableTransactions.keys),
@@ -408,7 +412,7 @@ struct AtlasRoot: View {
         }
         .task(id: phase) {
             #if DEBUG && targetEnvironment(simulator)
-            if localJournalTest || ProcessInfo.processInfo.arguments.contains("--atlas-paired-forms-test") { return }
+            if localJournalTest || AtlasLocalQuotes.testing || ProcessInfo.processInfo.arguments.contains("--atlas-paired-forms-test") { return }
             #endif
             await AtlasForegroundCadence.run(isActive: { phase == .active }) {
                 await refreshWithDraftWrites(showUnchanged: false)
@@ -473,6 +477,8 @@ struct AtlasRoot: View {
 
     private func loadVaultStatus() {
         #if DEBUG && targetEnvironment(simulator)
+        if AtlasLocalQuotes.testing { snapshot = AtlasLocalQuotes.testSnapshot; demo = false; vaultReady = true; return }
+
         if localJournalTest {
             if ProcessInfo.processInfo.arguments.contains("--atlas-local-journal-reset") {
                 try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent("SyntheticAtlasLocalJournal"))
