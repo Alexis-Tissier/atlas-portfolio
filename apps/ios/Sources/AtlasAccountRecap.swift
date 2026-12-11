@@ -19,19 +19,20 @@ struct AtlasAccountRecap {
         positionValue = snapshot.positions.filter { $0.account == account.id }.reduce(0) { $0 + $1.value }
         let extras = snapshot.extras
         operations = Array((extras?.trades ?? []).lazy.filter { $0.scope.contains(account.id) }.prefix(6))
-        let observed = Self.validHistory(extras?.accountHistory[account.id] ?? []).filter { $0.reconstructed != true }
-        guard observed.count >= 2 else { kind = .unavailable; history = []; twr = nil; return }
+        let accountHistory = Self.validHistory(extras?.accountHistory[account.id] ?? [])
         guard Self.investingKinds.contains(account.kind) else {
+            let observed = accountHistory.filter { $0.reconstructed != true }
+            guard observed.count >= 2 else { kind = .unavailable; history = []; twr = nil; return }
             kind = .balance; history = observed; twr = nil; return
         }
         guard let ledger = extras?.performance[account.id], let validTWR = ledger.twr, validTWR.isFinite else {
             kind = .unavailable; history = []; twr = nil; return
         }
         let points = Self.validHistory(ledger.flowAdjustedHistory)
-        let actualDates = Set(observed.map(\.date))
-        // Require independent measured observations and not just reconstructed points
-        // or a seed and an end-of-day value generated from the current export.
-        guard points.filter({ actualDates.contains($0.date) }).count >= 2 else {
+        let accountDates = Set(accountHistory.map(\.date))
+        // Accept dated, explicitly flagged PC reconstructions grounded in the account's
+        // own balance history, but not a synthetic seed + the current export alone.
+        guard points.filter({ accountDates.contains($0.date) }).count >= 2 else {
             kind = .unavailable; history = []; twr = nil; return
         }
         kind = .returnAdjusted; history = points; twr = validTWR
