@@ -16,14 +16,14 @@ pub struct SyncStatus {
 mod platform {
     use super::*;
     use rusqlite::{Connection, OpenFlags, OptionalExtension};
-    use crate::{mobile_inbox::{ingest, register_dataset, Envelope}, mobile_inbox_bridge,
-        mobile_desktop_guards::ReadSchedule};
+    use crate::{mobile_inbox::{ingest, register_dataset, Envelope, Ingest, Receipt}, mobile_inbox_bridge,
+        mobile_desktop_guards::{ReadSchedule, MOBILE_SYNC_PERIOD_SECS}};
     use serde_json::{json, Value};
     use std::{io::{Read, Write}, os::windows::process::CommandExt, path::{Path, PathBuf},
         process::{Command, Stdio}, sync::Mutex, thread, time::{Duration, Instant}};
-    use tauri::{path::BaseDirectory, Manager};
+    use tauri::{path::BaseDirectory, Emitter, Manager};
 
-    const PERIOD: Duration = Duration::from_secs(600);
+    const PERIOD: Duration = Duration::from_secs(MOBILE_SYNC_PERIOD_SECS);
     const RETRY: Duration = Duration::from_secs(15);
     const QUIET: Duration = Duration::from_secs(1);
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -92,11 +92,16 @@ mod platform {
             let response=launch(&exe,&db_path,&config,"pull",Some(json!({"cursor":cursor.as_deref()})))?;
             if response["paired"].as_bool()!=Some(true) {break;}
             let packets=response["packets"].as_array().filter(|x|x.len()<=8).ok_or("Lot iPhone invalide.")?;
+            let mut applied = false;
             for packet in packets {
                 let Ok(envelope)=serde_json::from_value::<Envelope>(packet.clone()) else {continue;};
                 // Domain conflicts and rejections are persisted atomically as receipts.
-                let _ = ingest(&mut db,&envelope,mobile_inbox_bridge::apply);
+                if matches!(ingest(&mut db,&envelope,mobile_inbox_bridge::apply),
+                    Ok(Ingest::Complete { receipt: Receipt::Applied { .. }, duplicate: false, .. })) {
+                    applied = true;
+                }
             }
+            if applied { let _ = app.emit("atlas-mobile-synced", ()); }
             *cursor=response["cursor"].as_str().map(str::to_string);
             if cursor.is_none(){break;}
         }
@@ -237,9 +242,10 @@ mod platform {
             let mut was_enabled = false;
             let tick_origin=Instant::now();
             let mut reads=None::<ReadSchedule>;
-            let mut previous_publication=None::<String>;
+            let mut first_tick = true;
             loop {
-                thread::sleep(Duration::from_secs(1));
+                if !first_tick { thread::sleep(QUIET); }
+                first_tick = false;
                 let Ok(current) = status() else { continue; };
                 if !current.enabled {
                     reads=None;
@@ -260,14 +266,10 @@ mod platform {
                 let seconds=tick_origin.elapsed().as_secs();
                 if current.paired {
                     let schedule=reads.get_or_insert_with(||ReadSchedule::starting(seconds));
-                    if previous_publication!=current.last_published && current.last_published.is_some() {
-                        schedule.published(seconds);
-                    }
                     if schedule.take_due(seconds) {
                         let _=pull(&app);
                     }
                 } else { reads=None; }
-                previous_publication=current.last_published;
                 if observer.is_none() {
                     observer = crate::database_path().ok().and_then(|p|
                         Connection::open_with_flags(p, OpenFlags::SQLITE_OPEN_READ_ONLY).ok());

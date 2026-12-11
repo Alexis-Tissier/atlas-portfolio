@@ -1,6 +1,7 @@
 import MobileSyncCard from "./MobileSyncCard";
 import { Fragment, FormEvent, memo, useCallback, useEffect, useMemo, useState, useRef } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import "./App.css";
 import "./Signature.css";
 import {favoritesKey,collapsedKey,sanitizeFavorites,moveFavorite,toggleFavorite} from "./core/navigationPreferences";
@@ -585,6 +586,19 @@ function App() {
       window.clearInterval(intervalId);
     };
   }, []);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    let cancelled = false;
+    let dispose: (() => void) | undefined;
+    void listen("atlas-mobile-synced", () => {
+      if (!cancelled) void refreshData();
+    }).then(unlisten => {
+      if (cancelled) unlisten();
+      else dispose = unlisten;
+    }).catch(console.error);
+    return () => { cancelled = true; dispose?.(); };
+  }, [refreshData]);
 
   useEffect(() => {
     saveStoredValue("appearance.darkMode", isDarkMode);

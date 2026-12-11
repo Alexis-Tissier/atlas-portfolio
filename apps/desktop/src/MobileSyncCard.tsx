@@ -77,7 +77,7 @@ export default function MobileSyncCard() {
       <div className="card-header">
         <div>
           <h2>Synchronisation iPhone</h2>
-          <p className="muted">Copie chiffrée enregistrée après les modifications et toutes les 10 minutes tant qu’Atlas est ouvert sur ce PC.</p>
+          <p className="muted">Synchronisation à l’ouverture, après les modifications et toutes les minutes tant qu’Atlas est ouvert sur ce PC.</p>
         </div>
         <span className={status.enabled ? "status-pill connected" : "status-pill"}>{status.enabled ? "Active" : "Inactive"}</span>
       </div>

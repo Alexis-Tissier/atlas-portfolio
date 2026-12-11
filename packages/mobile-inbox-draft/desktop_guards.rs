@@ -2,30 +2,23 @@
 use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Map, Value};
 
-const TEN_MIN: u64 = 10 * 60;
+pub const MOBILE_SYNC_PERIOD_SECS: u64 = 60;
 
-#[derive(Default)]
+/// One start-up check, then at most one check per period. Missed ticks
+/// (sleep, an unavailable provider) are not replayed back-to-back.
 pub struct ReadSchedule {
-    recurring: u64,
-    after_publish: Option<u64>,
+    next_at: u64,
 }
 
 impl ReadSchedule {
     pub fn starting(now: u64) -> Self {
-        Self { recurring: now, after_publish: None }
-    }
-
-    pub fn published(&mut self, now: u64) {
-        let when = now.saturating_add(TEN_MIN);
-        self.after_publish = Some(self.after_publish.map_or(when, |x| x.min(when)));
+        Self { next_at: now }
     }
 
     pub fn take_due(&mut self, now: u64) -> bool {
-        let regular = now >= self.recurring;
-        let followup = self.after_publish.is_some_and(|target| now >= target);
-        if regular { self.recurring = now.saturating_add(TEN_MIN); }
-        if followup { self.after_publish = None; }
-        regular || followup
+        if now < self.next_at { return false; }
+        self.next_at = now.saturating_add(MOBILE_SYNC_PERIOD_SECS);
+        true
     }
 }
 
@@ -110,17 +103,24 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn ten_minutes_after_write_even_if_another_write_occurs() {
-        let mut s=ReadSchedule::starting(0);
-        assert!(s.take_due(0));
-        s.published(60);
-        s.published(100);
-        assert!(!s.take_due(599));
-        assert!(s.take_due(600));
-        assert!(!s.take_due(659));
-        assert!(s.take_due(660));
-        assert!(!s.take_due(700));
-        assert!(s.take_due(1200));
+    fn mobile_read_at_startup_and_once_per_minute() {
+        let mut schedule = ReadSchedule::starting(10);
+        assert!(schedule.take_due(10));
+        assert!(!schedule.take_due(10));
+        assert!(!schedule.take_due(69));
+        assert!(schedule.take_due(70));
+        assert!(!schedule.take_due(129));
+        assert!(schedule.take_due(130));
+    }
+
+    #[test]
+    fn wakes_once_after_sleep_without_replaying_missed_minutes() {
+        let mut schedule = ReadSchedule::starting(0);
+        assert!(schedule.take_due(0));
+        assert!(schedule.take_due(242));
+        assert!(!schedule.take_due(242));
+        assert!(!schedule.take_due(301));
+        assert!(schedule.take_due(302));
     }
 
     #[test]
