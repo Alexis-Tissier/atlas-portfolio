@@ -643,6 +643,12 @@ struct AtlasPerformance: View {
 
 struct AtlasBudget: View {
     let snapshot: AtlasSnapshot, hidden: Bool
+    var editRecords: [String: AtlasBudgetEditRecord] = [:]
+    var conflicts: [String: AtlasBudgetConflict] = [:]
+    var submitBudgetEdit: ((AtlasWriteIntent) async throws -> Void)? = nil
+    @Environment(\.scenePhase) private var phase
+    @State private var activeEdit: AtlasMovement?
+
     @State private var month = AtlasBudgetMonth.previous()
     @State private var account = ""
     @State private var onlyReview = false
@@ -735,11 +741,36 @@ struct AtlasBudget: View {
             Section("Opérations") {
                 Toggle("À vérifier (\(reviewCount))", isOn: $onlyReview)
                 ForEach(items.filter { !onlyReview || ($0.review ?? ($0.category == "À vérifier")) }) { m in
-                    ValueRow(title: m.merchant, value: amount(m.amountCents), detail: m.date + " · " + m.category)
+                    budgetOperationRow(m)
                 }
             }
         }.atlasList().navigationTitle("").navigationBarTitleDisplayMode(.inline)
+            .sheet(item: $activeEdit) { row in
+                if let record = editRecords[row.id], let submitBudgetEdit {
+                    AtlasBudgetEditSheet(movement: row, record: record, conflict: conflicts[row.id],
+                        categories: snapshot.movements.map(\.category), hidden: hidden, submit: submitBudgetEdit)
+                        .overlay { if phase != .active { AtlasBackground().ignoresSafeArea() } }
+                }
+            }
     }
+
+    @ViewBuilder private func budgetOperationRow(_ m: AtlasMovement) -> some View {
+        let row = ValueRow(title: m.merchant, value: amount(m.amountCents), detail: m.date + " · " + m.category)
+        if let record = editRecords[m.id], record.fields.valid, submitBudgetEdit != nil {
+            Button { activeEdit = m } label: {
+                HStack(spacing: 8) {
+                    row
+                    if conflicts[m.id] != nil {
+                        Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+                            .accessibilityLabel("Conflit à vérifier")
+                    }
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+            }.buttonStyle(.plain)
+        } else { row }
+    }
+
     private func monthArrow(_ icon: String, title: String, shift: Int) -> some View {
         Button { stepMonth(shift) } label: {
             Image(systemName: icon).font(.subheadline.weight(.semibold)).frame(width: 44, height: 44)
