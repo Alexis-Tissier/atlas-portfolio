@@ -176,6 +176,30 @@ struct AtlasTransactionEditRecord: Codable, Equatable {
     }
 }
 
+struct AtlasAssetEditRecord: Codable, Equatable {
+    let fields: [String: AtlasRecordValue]
+    let canDelete: Bool
+
+    static func wholeCents(_ value: AtlasRecordValue?) -> Bool {
+        guard let n = value?.number else { return false }
+        return n.isFinite && n >= 0 && n <= 1_000_000_000_000 && n.rounded(.towardZero) == n
+    }
+    var valid: Bool {
+        Set(fields.keys) == ["kind", "name", "valueCents", "purchaseCents", "debtCents", "included", "valuedOn"]
+            && Self.validCreate(fields.filter { $0.key != "valuedOn" }) && fields["valuedOn"]?.text != nil
+    }
+    static func validCreate(_ fields: [String:AtlasRecordValue]) -> Bool {
+        guard Set(fields.keys) == ["kind", "name", "valueCents", "purchaseCents", "debtCents", "included"],
+              let kind = fields["kind"]?.text, ["vehicle","property"].contains(kind),
+              let name = fields["name"]?.text, AtlasDraftValidation.boundedText(name, limit: 150) != nil,
+              wholeCents(fields["valueCents"]), fields["included"]?.flag != nil else { return false }
+        let purchase = fields["purchaseCents"]
+        let debt = fields["debtCents"]
+        if kind == "vehicle" { return debt?.isNull == true && (purchase?.isNull == true || wholeCents(purchase)) }
+        return purchase?.isNull == true && (debt?.isNull == true || wholeCents(debt))
+    }
+}
+
 struct AtlasMobileSecurity: Codable, Equatable, Identifiable {
     let id: String
     let name: String
@@ -192,6 +216,7 @@ enum AtlasWriteIntent: Codable, Equatable {
     case recordPatch(AtlasRecordPatch)
     case recordReplace(AtlasRecordReplace)
     case recordDelete(AtlasRecordDelete)
+    case assetCreate([String: AtlasRecordValue])
 
     enum Key: CodingKey { case type, payload }
 
@@ -207,6 +232,7 @@ enum AtlasWriteIntent: Codable, Equatable {
             let raw = try c.decode(AtlasRecordPatch.self, forKey: .payload)
             if raw.collection == "budget" && raw.id != "budget-settings-v1" { self = .budgetPatch(try c.decode(AtlasBudgetPatch.self, forKey: .payload)) }
             else { self = .recordPatch(raw) }
+        case "create_asset": self = .assetCreate(try c.decode([String: AtlasRecordValue].self, forKey: .payload))
         case "replace_record": self = .recordReplace(try c.decode(AtlasRecordReplace.self, forKey: .payload))
         case "delete_record":
             let raw = try c.decode(AtlasRecordDelete.self, forKey: .payload)
@@ -232,6 +258,7 @@ enum AtlasWriteIntent: Codable, Equatable {
         case .recordPatch(let value): try write("patch_record", value)
         case .recordReplace(let value): try write("replace_record", value)
         case .recordDelete(let value): try write("delete_record", value)
+        case .assetCreate(let value): try write("create_asset", value)
         }
     }
 }
