@@ -1,0 +1,33 @@
+name: Atlas iOS local encrypted queue draft
+on:
+  push:
+    branches: [atlas-ios-draft-local-queue]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-26
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 7d4394bc8d5c2e6a47b7d9ad568b2d7444af7a2d
+          path: pc-protocol-fixture
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify native queue and the protocol in both directions
+        run: |
+          python -m pip install cryptography
+          PROTOCOL=pc-protocol-fixture/packages/mobile-inbox-draft
+          python apps/ios/tests/write-queue/interop.py "$PROTOCOL" create "$RUNNER_TEMP/from-python.atlase"
+          swiftc apps/ios/Sources/AtlasWriteIntent.swift apps/ios/Sources/AtlasWriteEnvelope.swift apps/ios/Sources/AtlasPendingQueue.swift apps/ios/tests/write-queue/verify.swift -o "$RUNNER_TEMP/atlas-queue-tests"
+          "$RUNNER_TEMP/atlas-queue-tests" "$RUNNER_TEMP/from-python.atlase" "$RUNNER_TEMP/from-swift.atlase"
+          python apps/ios/tests/write-queue/interop.py "$PROTOCOL" check "$RUNNER_TEMP/from-swift.atlase"
+      - name: Compile physical device build without enabling write mode
+        working-directory: apps/ios
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+          xcodebuild -project AtlasMobile.xcodeproj -scheme AtlasMobile -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/atlas-write-device" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/queue-device.txt" 2>&1 || { tail -100 "$RUNNER_TEMP/queue-device.txt"; exit 1; }
