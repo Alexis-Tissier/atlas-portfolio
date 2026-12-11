@@ -10,6 +10,10 @@ final class AtlasPairedFormsUITests: XCTestCase {
             for _ in 0..<times where !element.isHittable { scroll.swipeUp() }
             XCTAssertTrue(element.isHittable)
         }
+        let recap = app.buttons["atlasAccountRecap-b"].firstMatch
+        XCTAssertTrue(recap.waitForExistence(timeout: 20))
+        show(recap, in: app)
+        recap.tap()
         let account = app.buttons["atlasEditAccount-b"].firstMatch
         XCTAssertTrue(account.waitForExistence(timeout: 20))
         show(account, in: app)
@@ -17,6 +21,7 @@ final class AtlasPairedFormsUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Modifier le compte"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["atlasSaveAccountEdit"].isEnabled)
         app.buttons["Fermer"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
         let asset = app.buttons["atlasEditAsset-v1"].firstMatch
         show(asset, in: app)
         asset.tap()
@@ -24,7 +29,7 @@ final class AtlasPairedFormsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["atlasDeleteAsset"].exists)
         app.buttons["Fermer"].tap()
 
-        app.tabBars.buttons["Transactions"].tap()
+        app.atlasTab("transactions","Transactions").tap()
         app.buttons["atlasAddTransactionOrSecurity"].tap()
         app.buttons["Ajouter un titre"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Ajouter un titre"].waitForExistence(timeout: 10))
@@ -51,7 +56,7 @@ final class AtlasPairedFormsUITests: XCTestCase {
         app.buttons["Annuler"].tap()
         app.buttons["Fermer"].tap()
 
-        app.tabBars.buttons["Budget"].tap()
+        app.atlasTab("budget","Budget").tap()
         let settings = app.buttons["atlasBudgetSettings"].firstMatch
         show(settings, in: app, times: 7)
         settings.tap()
