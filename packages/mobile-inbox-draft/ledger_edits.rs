@@ -109,8 +109,18 @@ fn cash_effect(c:&Transaction<'_>,t:&StoredTransaction,sign:f64)->Result<(),Stri
     match t.transaction_type.as_str(){
         "buy"|"sell"=>{
             let account=t.account_id.as_deref().ok_or("missing_account")?;
-            let direction=if t.transaction_type=="buy"{-1.0}else{1.0};
-            update_account_cash(c,account,sign*direction*t.amount)
+            // Older desktop trades persist gross in amount, whereas edited and
+            // mobile trades may persist net. Recompute the cash effect from the
+            // trade terms exactly like the desktop applies it.
+            let quantity=t.quantity.ok_or("missing_quantity")?;
+            let price=t.price.ok_or("missing_price")?;
+            let gross=quantity*price;
+            if !finite(gross)||!finite(t.fees)||quantity<=0.0||price<=0.0||t.fees<0.0 {
+                return Err("invalid_trade_cash_effect".into());
+            }
+            let delta=if t.transaction_type=="buy"{-(gross+t.fees)}else{gross-t.fees};
+            if !finite(delta) {return Err("invalid_trade_cash_effect".into());}
+            update_account_cash(c,account,sign*delta)
         }
         _=>apply_stored_transaction_effect(c,t,sign),
     }
@@ -191,11 +201,11 @@ mod tests{
         db.execute_batch(INITIAL_SCHEMA).unwrap();
         register_dataset(&db,DATA).unwrap();
         db.execute_batch("
-            INSERT INTO accounts(id,name,type,cash_balance) VALUES ('a','Compte exemple','pea',1060);
+            INSERT INTO accounts(id,name,type,cash_balance) VALUES ('a','Compte exemple','pea',1055);
             INSERT INTO securities(id,name,ticker,asset_class) VALUES ('s','Titre exemple','DEMO.PA','stock');
             INSERT INTO transactions(id,date,type,account_id,security_id,quantity,price,fees,amount) VALUES
-              ('buy-old','2026-12-01','buy','a','s',10,5,0,50),
-              ('sell-old','2026-12-02','sell','a','s',10,11,0,110);").unwrap();
+              ('buy-old','2026-12-01','buy','a','s',10,5,2,50),
+              ('sell-old','2026-12-02','sell','a','s',10,11,3,110);").unwrap();
         db
     }
     fn state(db:&mut Connection,id:&str)->Map<String,Value>{
@@ -203,7 +213,7 @@ mod tests{
         trade_fields(&read_stored_transaction(&tx,id).unwrap())
     }
     #[test]
-    fn edit_a_previously_closed_sale_rebuilds_exact_prior_cost(){
+    fn editing_a_legacy_gross_sale_preserves_fees_cash_and_prior_cost(){
         let mut db=fixture();
         let base=state(&mut db,"sell-old");
         let mut edit=base.clone();
@@ -214,7 +224,7 @@ mod tests{
            Ingest::Complete{receipt:Receipt::Applied{..},..}));
         let cash:f64=db.query_row("SELECT cash_balance FROM accounts WHERE id='a'",[],|r|r.get(0)).unwrap();
         let value:(f64,f64)=db.query_row("SELECT quantity,average_price FROM positions WHERE account_id='a' AND security_id='s'",[],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();
-        assert_eq!((cash,value),(1005.0,(5.0,5.0)));
+        assert_eq!((cash,value),(1000.0,(5.0,5.2)));
         assert!(matches!(ingest(&mut db,&request(101,Mutation::ReplaceRecord(p)),crate::mobile_inbox_bridge::apply).unwrap(),
            Ingest::Complete{receipt:Receipt::Conflict{..},..}));
         let purchase=state(&mut db,"buy-old");
@@ -222,7 +232,7 @@ mod tests{
         assert!(matches!(ingest(&mut db,&request(102,Mutation::DeleteRecord(d)),crate::mobile_inbox_bridge::apply).unwrap(),
            Ingest::Complete{receipt:Receipt::Rejected{code},..} if code=="trade_sequence_not_applicable"));
         let still:f64=db.query_row("SELECT cash_balance FROM accounts WHERE id='a'",[],|r|r.get(0)).unwrap();
-        assert_eq!(still,1005.0);
+        assert_eq!(still,1000.0);
     }
     #[test]
     fn account_edits_are_conflict_aware_and_do_not_change_cash(){
@@ -233,6 +243,6 @@ mod tests{
         assert!(matches!(ingest(&mut db,&request(103,Mutation::PatchRecord(p)),crate::mobile_inbox_bridge::apply).unwrap(),
            Ingest::Complete{receipt:Receipt::Applied{..},..}));
         let current:(f64,bool)=db.query_row("SELECT cash_balance,include_in_net_worth FROM accounts WHERE id='a'",[],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();
-        assert_eq!(current,(1060.0,false));
+        assert_eq!(current,(1055.0,false));
     }
 }
