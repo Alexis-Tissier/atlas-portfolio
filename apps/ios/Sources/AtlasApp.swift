@@ -19,7 +19,7 @@ struct AtlasRoot: View {
     var onWrite: ((AtlasWriteIntent) async throws -> Void)? = nil
     @State private var activeWrite: AtlasWriteSheetKind?
     private enum RecordTarget: Identifiable {
-        case account(AtlasAccount), trade(AtlasTrade), newAsset, asset(AtlasAsset), budgetSettings, newSecurity, transactionImport
+        case account(AtlasAccount), trade(AtlasTrade), newAsset, asset(AtlasAsset), budgetSettings, newSecurity, transactionImport, bankImport
         var id: String {
             switch self {
             case .account(let a): return "account:" + a.id
@@ -28,6 +28,7 @@ struct AtlasRoot: View {
             case .budgetSettings: return "budget-settings"
             case .newSecurity: return "new-security"
             case .transactionImport: return "transaction-import"
+            case .bankImport: return "bank-import"
             case .asset(let a): return "asset:" + a.id
             }
         }
@@ -226,7 +227,16 @@ struct AtlasRoot: View {
                             onSettings: pairedCapability?.canEditBudgetSettings == true ? { activeRecord = .budgetSettings } : nil)
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
-                            if writeHandler != nil { writeAction(.budget, "atlasAddBudgetOperation") }
+                            if writeHandler != nil {
+                                if pairedCapability?.canImportBudget == true {
+                                    Menu {
+                                        Button("Ajouter une opération",systemImage:"plus") { activeWrite = .budget }
+                                        Button("Importer un relevé",systemImage:"doc.badge.plus") { activeRecord = .bankImport }
+                                    } label: { Image(systemName:"plus") }
+                                    .accessibilityLabel("Ajouter au budget")
+                                    .accessibilityIdentifier("atlasAddBudgetOperation")
+                                } else { writeAction(.budget, "atlasAddBudgetOperation") }
+                            }
                         }
                     }
             }
@@ -262,6 +272,10 @@ struct AtlasRoot: View {
                         }
                     case .newAsset:
                         if pairedCapability?.canEditAssets == true { AtlasAssetEditSheet(submit: submit) }
+                    case .bankImport:
+                        if pairedCapability?.canImportBudget == true {
+                            AtlasBudgetImportSheet(names:Array(Set(snapshot.movements.compactMap(\.account))).sorted(),submit:submit)
+                        }
                     case .transactionImport:
                         if pairedCapability?.canImportTransactions == true {
                             AtlasTransactionImportSheet(accounts:snapshot.accounts,securities:securityChoices,submit:submit)
@@ -614,6 +628,8 @@ struct AtlasRoot: View {
             }
         case .assetCreate(let values):
             guard pairedCapability?.canEditAssets == true, AtlasAssetEditRecord.validCreate(values) else { throw AtlasQueueError.invalidEnvelope }
+        case .bankImport(let batch):
+            guard pairedCapability?.canImportBudget == true, batch.valid else { throw AtlasQueueError.invalidEnvelope }
         case .transactionImport(let batch):
             guard pairedCapability?.canImportTransactions == true, batch.valid else { throw AtlasQueueError.invalidEnvelope }
         case .securityCreate(let values):

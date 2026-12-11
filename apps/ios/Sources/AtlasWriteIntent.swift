@@ -259,6 +259,21 @@ struct AtlasTransactionBatch: Codable, Equatable {
     }
 }
 
+struct AtlasBankImportBatch: Codable, Equatable {
+    let name: String
+    let account: String
+    let rows: [[String:AtlasRecordValue]]
+    let rules: [[String:AtlasRecordValue]]
+    let merchants: [[String:AtlasRecordValue]]
+    let categories: [String]
+    let internalDuplicates: Int
+    var valid: Bool {
+        guard (1...100).contains(rows.count), rules.count<=100, merchants.count<=100, categories.count<=100,
+              !name.isEmpty,!account.isEmpty,(0...1_000_000).contains(internalDuplicates),
+              let payload=try? JSONEncoder().encode(self),payload.count<=58_000 else {return false}
+        return rows.allSatisfy{row in row["date"]?.text != nil && row["merchant"]?.text != nil}
+    }
+}
 enum AtlasWriteIntent: Codable, Equatable {
     case account(AtlasNewAccount)
     case cash(AtlasNewCash)
@@ -272,6 +287,7 @@ enum AtlasWriteIntent: Codable, Equatable {
     case assetCreate([String: AtlasRecordValue])
     case securityCreate([String: AtlasRecordValue])
     case transactionImport(AtlasTransactionBatch)
+    case bankImport(AtlasBankImportBatch)
 
     enum Key: CodingKey { case type, payload }
 
@@ -287,6 +303,7 @@ enum AtlasWriteIntent: Codable, Equatable {
             let raw = try c.decode(AtlasRecordPatch.self, forKey: .payload)
             if raw.collection == "budget" && raw.id != "budget-settings-v1" { self = .budgetPatch(try c.decode(AtlasBudgetPatch.self, forKey: .payload)) }
             else { self = .recordPatch(raw) }
+        case "import_budget": self = .bankImport(try c.decode(AtlasBankImportBatch.self, forKey: .payload))
         case "import_transactions": self = .transactionImport(try c.decode(AtlasTransactionBatch.self, forKey: .payload))
         case "create_security": self = .securityCreate(try c.decode([String: AtlasRecordValue].self, forKey: .payload))
         case "create_asset": self = .assetCreate(try c.decode([String: AtlasRecordValue].self, forKey: .payload))
@@ -316,6 +333,7 @@ enum AtlasWriteIntent: Codable, Equatable {
         case .recordReplace(let value): try write("replace_record", value)
         case .recordDelete(let value): try write("delete_record", value)
         case .assetCreate(let value): try write("create_asset", value)
+        case .bankImport(let value): try write("import_budget", value)
         case .transactionImport(let value): try write("import_transactions", value)
         case .securityCreate(let value): try write("create_security", value)
         }

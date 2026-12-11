@@ -7,6 +7,9 @@ settings:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.0.7"
     CURRENT_PROJECT_VERSION: "7"
+packages:
+  AtlasXLSXReader:
+    path: ../../packages/atlas-xlsx-reader-draft
 targets:
   AtlasMobile:
     type: application
@@ -32,6 +35,8 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
     dependencies:
       - sdk: libsqlite3.tbd
+      - package: AtlasXLSXReader
+        product: AtlasXLSXReader
   AtlasMobileUITests:
     type: bundle.ui-testing
     platform: iOS
