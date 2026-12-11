@@ -1,11 +1,8 @@
-import BackgroundTasks
 import CryptoKit
 import Foundation
 
 actor AtlasFileSync {
     static let shared = AtlasFileSync()
-    static let identifier = "com.atlasportfolio.mobile.file-refresh"
-    static let interval: TimeInterval = 600
 
     enum Outcome: Equatable, Sendable {
         case notConfigured, unchanged, staged, downloading, unavailable(String)
@@ -56,22 +53,6 @@ actor AtlasFileSync {
         for name in ["source.json", "pending.atlasenc", "accepted.sha256"] {
             try? FileManager.default.removeItem(at: item(name))
         }
-        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.identifier)
-    }
-
-    func scheduleIfPossible() {
-        guard source() != nil else { return }
-        BGTaskScheduler.shared.getPendingTaskRequests { requests in
-            guard !requests.contains(where: { $0.identifier == Self.identifier }) else { return }
-            Task { await self.submitIfStillFollowing() }
-        }
-    }
-
-    private func submitIfStillFollowing() {
-        guard source() != nil else { return }
-        let request = BGAppRefreshTaskRequest(identifier: Self.identifier)
-        request.earliestBeginDate = Date(timeIntervalSinceNow: Self.interval)
-        try? BGTaskScheduler.shared.submit(request)
     }
 
     func loadCandidate() -> Data? {
