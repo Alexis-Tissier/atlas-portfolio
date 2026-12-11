@@ -82,7 +82,7 @@ struct AtlasAssetEditSheet: View {
                     Button("Enregistrer") { if let change { send(change) } }.disabled(change == nil || busy)
                 }
             }
-            .confirmationDialog("Supprimer ce bien ?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            .alert("Supprimer ce bien ?", isPresented: $confirmDelete) {
                 Button("Confirmer la suppression", role: .destructive) {
                     guard let asset, let baseline, baseline.valid, baseline.canDelete else { return }
                     send(.recordDelete(.init(collection: "assets", id: asset.id, expected: baseline.fields)))

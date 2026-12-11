@@ -214,7 +214,7 @@ struct AtlasTransactionEditSheet: View {
                     Button("Enregistrer") { if let change { send(change) } }.disabled(change == nil || busy)
                 }
             }
-            .confirmationDialog("Supprimer cette transaction ?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            .alert("Supprimer cette transaction ?", isPresented: $confirmDelete) {
                 Button("Confirmer la suppression", role: .destructive) {
                     guard baseline.valid && baseline.canDelete else { return }
                     send(.recordDelete(.init(collection: "transactions", id: trade.id, expected: baseline.fields)))

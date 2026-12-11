@@ -77,7 +77,7 @@ struct AtlasBudgetEditSheet: View {
                         .disabled(patch == nil || busy).accessibilityIdentifier("atlasBudgetEditSave")
                 }
             }
-            .confirmationDialog("Supprimer cette opération ?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+            .alert("Supprimer cette opération ?", isPresented: $confirmingDelete) {
                 Button("Confirmer la suppression", role: .destructive) {
                     if let expected = allowedDelete { send(.budgetDelete(.init(collection: "budget", id: movement.id, expected: expected))) }
                 }
