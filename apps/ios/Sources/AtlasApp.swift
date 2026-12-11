@@ -19,13 +19,14 @@ struct AtlasRoot: View {
     var onWrite: ((AtlasWriteIntent) async throws -> Void)? = nil
     @State private var activeWrite: AtlasWriteSheetKind?
     private enum RecordTarget: Identifiable {
-        case account(AtlasAccount), trade(AtlasTrade), newAsset, asset(AtlasAsset), budgetSettings
+        case account(AtlasAccount), trade(AtlasTrade), newAsset, asset(AtlasAsset), budgetSettings, newSecurity
         var id: String {
             switch self {
             case .account(let a): return "account:" + a.id
             case .trade(let t): return "trade:" + t.id
             case .newAsset: return "new-asset"
             case .budgetSettings: return "budget-settings"
+            case .newSecurity: return "new-security"
             case .asset(let a): return "asset:" + a.id
             }
         }
@@ -185,7 +186,15 @@ struct AtlasRoot: View {
                             onEditTransaction: writeHandler == nil ? nil : { activeRecord = .trade($0) })
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
-                            if writeHandler != nil { writeAction(.transaction, "atlasAddTransaction") }
+                            if writeHandler != nil {
+                                if pairedCapability?.canCreateSecurity == true {
+                                    Menu {
+                                        Button("Nouvelle transaction", systemImage: "arrow.left.arrow.right") { activeWrite = .transaction }
+                                        Button("Ajouter un titre", systemImage: "chart.line.uptrend.xyaxis") { activeRecord = .newSecurity }
+                                    } label: { Image(systemName: "plus") }
+                                    .accessibilityLabel("Ajouter").accessibilityIdentifier("atlasAddTransactionOrSecurity")
+                                } else { writeAction(.transaction, "atlasAddTransaction") }
+                            }
                         }
                     }
             }
@@ -233,6 +242,10 @@ struct AtlasRoot: View {
                         }
                     case .newAsset:
                         if pairedCapability?.canEditAssets == true { AtlasAssetEditSheet(submit: submit) }
+                    case .newSecurity:
+                        if pairedCapability?.canCreateSecurity == true {
+                            AtlasSecurityCreateSheet(catalogue: securityChoices, submit: submit)
+                        }
                     case .budgetSettings:
                         if let capability = pairedCapability, capability.canEditBudgetSettings, let record = capability.budgetSettings {
                             AtlasBudgetSettingsSheet(record: record, submit: submit)
@@ -540,6 +553,10 @@ struct AtlasRoot: View {
             }
         case .assetCreate(let values):
             guard pairedCapability?.canEditAssets == true, AtlasAssetEditRecord.validCreate(values) else { throw AtlasQueueError.invalidEnvelope }
+        case .securityCreate(let values):
+            guard pairedCapability?.canCreateSecurity == true, AtlasNewSecurity.valid(values),
+                  let ticker = values["ticker"]?.text,
+                  !securityChoices.contains(where: { $0.ticker.uppercased() == ticker }) else { throw AtlasQueueError.invalidEnvelope }
         default: break
         }
         let queue = try AtlasPendingQueue.appLocal()
