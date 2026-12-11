@@ -105,8 +105,8 @@ export default function MobileSyncCard() {
           <p className="muted">Dernier export local : {status.lastPublished ? new Date(status.lastPublished).toLocaleString("fr-FR") : "en attente"}</p>
           {status.pairingSupported && (
             <div className="settings-v2-note">
-              <strong>Écriture depuis l’iPhone · essai</strong>
-              <small>Autorise seulement les nouvelles saisies authentifiées de ton iPhone. La base du PC reste la référence.</small>
+              <strong>Écriture depuis l’iPhone</strong>
+              <small>Autorise les saisies, corrections et imports authentifiés de ton iPhone. La base du PC reste la référence.</small>
               <button className="secondary-action" type="button" disabled={busy} onClick={() => void setPairing(!status.paired)}>
                 {status.paired ? "Mettre l’écriture en pause" : "Autoriser l’écriture depuis l’iPhone"}
               </button>
