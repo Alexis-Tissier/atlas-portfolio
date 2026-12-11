@@ -19,9 +19,14 @@ struct AtlasRoot: View {
     var onWrite: ((AtlasWriteIntent) async throws -> Void)? = nil
     @State private var activeWrite: AtlasWriteSheetKind?
     private enum RecordTarget: Identifiable {
-        case account(AtlasAccount), trade(AtlasTrade)
+        case account(AtlasAccount), trade(AtlasTrade), newAsset, asset(AtlasAsset)
         var id: String {
-            switch self { case .account(let a): return "account:" + a.id; case .trade(let t): return "trade:" + t.id }
+            switch self {
+            case .account(let a): return "account:" + a.id
+            case .trade(let t): return "trade:" + t.id
+            case .newAsset: return "new-asset"
+            case .asset(let a): return "asset:" + a.id
+            }
         }
     }
     @State private var activeRecord: RecordTarget?
@@ -31,6 +36,10 @@ struct AtlasRoot: View {
         if let pair = writePair, pair.2 == writeBinding { return pair.1 }
         #endif
         return nil
+    }
+    private var editableAssets: [String: AtlasAssetEditRecord] {
+        guard let c = pairedCapability, c.canEditAssets else { return [:] }
+        return c.assetEditRecords.filter { $0.value.valid }
     }
     private var editableAccounts: [String: AtlasAccountEditRecord] {
         guard let c = pairedCapability, c.canEditAccounts else { return [:] }
@@ -143,7 +152,10 @@ struct AtlasRoot: View {
                 AtlasHome(snapshot: snapshot, demo: demo, hidden: hidden, onSync: { showSync = true },
                           onAddAccount: writeHandler == nil ? nil : { activeWrite = .account },
                           onEditAccount: writeHandler == nil ? nil : { activeRecord = .account($0) },
-                          editableAccountIDs: Set(editableAccounts.keys))
+                          editableAccountIDs: Set(editableAccounts.keys),
+                          onAddAsset: pairedCapability?.canEditAssets == true ? { activeRecord = .newAsset } : nil,
+                          onEditAsset: writeHandler == nil ? nil : { activeRecord = .asset($0) },
+                          editableAssetIDs: Set(editableAssets.keys))
                     .toolbar {
                         ToolbarItem(placement: .principal) {
                             HStack(spacing: 8) {
@@ -216,6 +228,12 @@ struct AtlasRoot: View {
                     case .account(let a):
                         if let record = editableAccounts[a.id] {
                             AtlasAccountEditSheet(account: a, record: record, submit: submit)
+                        }
+                    case .newAsset:
+                        if pairedCapability?.canEditAssets == true { AtlasAssetEditSheet(submit: submit) }
+                    case .asset(let a):
+                        if let record = editableAssets[a.id] {
+                            AtlasAssetEditSheet(asset: a, authenticated: record, submit: submit)
                         }
                     case .trade(let t):
                         if let record = editableTransactions[t.id] {
@@ -487,6 +505,8 @@ struct AtlasRoot: View {
                 allowed = ["name", "accountType", "included"]; current = editableAccounts[p.id]?.fields
             case "transactions":
                 allowed = ["note"]; current = editableTransactions[p.id]?.fields
+            case "assets":
+                allowed = ["name","valueCents","purchaseCents","debtCents","included"]; current = editableAssets[p.id]?.fields
             default: throw AtlasQueueError.invalidEnvelope
             }
             guard let current, !p.changes.isEmpty, Set(p.expected.keys) == Set(p.changes.keys),
@@ -497,8 +517,14 @@ struct AtlasRoot: View {
                   p.expected == current.fields, Set(p.values.keys) == Set(current.fields.keys),
                   p.values != p.expected else { throw AtlasQueueError.invalidEnvelope }
         case .recordDelete(let p):
-            guard p.collection == "transactions", let current = editableTransactions[p.id], current.canDelete,
-                  p.expected == current.fields else { throw AtlasQueueError.invalidEnvelope }
+            if p.collection == "assets" {
+                guard let current = editableAssets[p.id], current.canDelete, p.expected == current.fields else { throw AtlasQueueError.invalidEnvelope }
+            } else {
+                guard p.collection == "transactions", let current = editableTransactions[p.id], current.canDelete,
+                      p.expected == current.fields else { throw AtlasQueueError.invalidEnvelope }
+            }
+        case .assetCreate(let values):
+            guard pairedCapability?.canEditAssets == true, AtlasAssetEditRecord.validCreate(values) else { throw AtlasQueueError.invalidEnvelope }
         default: break
         }
         let queue = try AtlasPendingQueue.appLocal()
