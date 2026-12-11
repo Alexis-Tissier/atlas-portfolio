@@ -1,5 +1,6 @@
 """Generate and validate the cross-runtime fixture used by the draft Windows runner."""
 import argparse
+import base64
 import hashlib
 import json
 from pathlib import Path
@@ -71,6 +72,28 @@ def setup(root: Path):
         (later / (op + SUFFIX)).write_bytes(seal(body,PHRASE))
 
 
+    large=root/"large"
+    large.mkdir()
+    batch="44444444-4444-4444-8444-444444444444"
+    raw=json.dumps({"name":"releve-fictif-volumineux.csv","account":"Compte courant","rows":[
+        {"date":"2026-12-09","merchant":f"Import volumineux fictif {i:03d}","amountCents":-260,
+         "detail":"Donnée fictive pour tester le débit."*6,"reference":f"fictif-long-{i}"}
+        for i in range(160)
+    ]},ensure_ascii=False).encode("utf-8")
+    sha=hashlib.sha256(raw).hexdigest()
+    blocks=[raw[i:i+32768] for i in range(0,len(raw),32768)]
+    assert 2<=len(blocks)<=6
+    fields={"batch":batch,"kind":"budget","digest":sha,"total":len(blocks)}
+    large_ops=[{"type":"commit_import","payload":fields}]
+    large_ops.extend({"type":"stage_import_part","payload":{
+        **fields,"index":i,"base64":base64.b64encode(block).decode("ascii")
+    }} for i,block in reversed(list(enumerate(blocks))))
+    for i,mutation in enumerate(large_ops):
+        op=OP[:-3]+str(230+i)
+        body={**packet,"operationId":op,"mutation":mutation}
+        (large/(op+SUFFIX)).write_bytes(seal(body,PHRASE))
+
+
 def read_snapshot(path: Path):
     data=path.read_bytes()
     assert data.startswith(b"ATLAS01")
@@ -92,7 +115,7 @@ def verify(root: Path):
     assert (cloud/INCOMING/(OP+SUFFIX)).is_file()
     assert "budget_edit_v1" in m["features"]
     assert m["budgetEditRecords"]["mobile-"+OP]["canDelete"] is True
-    after = read_snapshot(cloud/"Atlas-Perso.atlasenc")
+    after = read_snapshot(root/"atlas-after-edits.atlasenc")
     assert not any(row["id"]=="mobile-"+OP for row in after["movements"])
     edits=after["extras"]["mobileSync"]
     assert "mobile-"+OP not in edits["budgetEditRecords"]
@@ -112,8 +135,15 @@ def verify(root: Path):
     assert a["cash"]==1210.0
     imported = [x for x in after["movements"] if x["merchant"]=="Banque exemple E2E"]
     assert len(imported)==1 and imported[0]["amountCents"]==-699
-    assert len(list((cloud/INCOMING).glob("*.atlasop")))==8
-    print("Round trip verified: conflict-aware edits, historical import and no duplicates or bank cash effect.")
+    assert len(list((cloud/INCOMING).glob("*.atlasop")))>=11
+    final=read_snapshot(root/"atlas-after-large-import.atlasenc")
+    m=[x for x in final["movements"] if x["merchant"].startswith("Import volumineux fictif")]
+    assert len(m)==160 and len({x["id"] for x in m})==160
+    assert sum(x["amountCents"] for x in m)==-41600
+    assert next(x for x in final["accounts"] if x["id"]=="a")["cash"]==1210.0
+    receipt={x["operationId"]:x["receipt"] for x in final["extras"]["mobileSync"]["receipts"]}
+    assert receipt[OP[:-3]+"230"]["state"]=="applied"
+    print("Round trip verified: edits, duplicate handling, and atomic reassembly of encrypted imports without balance changes.")
 
 
 if __name__=="__main__":

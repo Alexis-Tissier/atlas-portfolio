@@ -349,6 +349,36 @@ mod platform {
         drop(db);
         let revised=launch(&exe,&path,&prefs,"publish_v2",None).unwrap();
         assert_eq!(revised["enabled"],true,"{revised:?}");
+        std::fs::copy(folder.join("Atlas-Perso.atlasenc"),root.join("atlas-after-edits.atlasenc")).unwrap();
+        for entry in std::fs::read_dir(root.join("large")).unwrap() {
+            let entry=entry.unwrap();
+            std::fs::copy(entry.path(),incoming.join(entry.file_name())).unwrap();
+        }
+        let large=launch(&exe,&path,&prefs,"pull",Some(json!({"cursor":null}))).unwrap();
+        let mut packets=large["packets"].as_array().unwrap().iter().cloned()
+            .map(|r|serde_json::from_value::<Envelope>(r).unwrap()).collect::<Vec<_>>();
+        assert!(packets.len()>2);
+        let mut db=Connection::open(&path).unwrap();
+        let commit=packets.remove(0);
+        assert!(matches!(&commit.mutation,crate::mobile_inbox::Mutation::CommitImport(_)));
+        assert!(ingest(&mut db,&commit,mobile_inbox_bridge::apply).is_err());
+        for packet in packets {
+            assert!(matches!(ingest(&mut db,&packet,mobile_inbox_bridge::apply).unwrap(),
+                crate::mobile_inbox::Ingest::Complete{receipt:crate::mobile_inbox::Receipt::Applied{..},..}));
+        }
+        let payload:String=db.query_row("SELECT payload FROM budget_state WHERE id=1",[],|row|row.get(0)).unwrap();
+        assert!(!payload.contains("Import volumineux fictif"));
+        drop(db);
+        let retried=launch(&exe,&path,&prefs,"pull",Some(json!({"cursor":null}))).unwrap();
+        assert_eq!(retried["packets"].as_array().unwrap().len(),1);
+        let commit:Envelope=serde_json::from_value(retried["packets"][0].clone()).unwrap();
+        let mut db=Connection::open(&path).unwrap();
+        assert!(matches!(ingest(&mut db,&commit,mobile_inbox_bridge::apply).unwrap(),
+            crate::mobile_inbox::Ingest::Complete{receipt:crate::mobile_inbox::Receipt::Applied{..},..}));
+        drop(db);
+        let final_state=launch(&exe,&path,&prefs,"publish_v2",None).unwrap();
+        assert_eq!(final_state["enabled"],true,"{final_state:?}");
+        std::fs::copy(folder.join("Atlas-Perso.atlasenc"),root.join("atlas-after-large-import.atlasenc")).unwrap();
     }
 }
 
