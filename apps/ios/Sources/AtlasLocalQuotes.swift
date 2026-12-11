@@ -6,7 +6,31 @@ import SwiftUI
     @Published private(set) var message = ""
     private let store: AtlasPublicQuoteCache
 
-    init(store: AtlasPublicQuoteCache = .shared) { self.store = store }
+    init(store: AtlasPublicQuoteCache = .shared) {
+        #if DEBUG && targetEnvironment(simulator)
+        if Self.testing {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("SyntheticAtlasMarket", isDirectory: true)
+            if ProcessInfo.processInfo.arguments.contains("--atlas-public-quotes-reset") { try? FileManager.default.removeItem(at: url) }
+            self.store = AtlasPublicQuoteCache(url: url.appendingPathComponent("quotes.json"))
+            return
+        }
+        #endif
+        self.store = store
+    }
+
+    #if DEBUG && targetEnvironment(simulator)
+    static var testing: Bool { ProcessInfo.processInfo.arguments.contains("--atlas-public-quotes-test") }
+    static var testSnapshot: AtlasSnapshot {
+        let demo = AtlasSnapshot.demo
+        let p = AtlasPosition(id: "fixture", account: demo.accounts[0].id, name: "Action synthétique",
+                              ticker: "FICT.PA", quantity: 3, price: 42, average: 40,
+                              security: "fixture-security", currency: "EUR", assetClass: "Actions")
+        return AtlasSnapshot(version: demo.version, created: demo.created, accounts: demo.accounts,
+            positions: [p], history: demo.history, movements: demo.movements,
+            extras: .init(assets: [], trades: [], closed: [], accountHistory: [:], performance: [:],
+                          quoteSymbols: ["fixture-security": "FICT.PA"]))
+    }
+    #endif
 
     static func symbol(for p: AtlasPosition, in snapshot: AtlasSnapshot) -> String? {
         guard p.currency == "EUR", let security = p.security,
@@ -26,7 +50,20 @@ import SwiftUI
         guard !loading, !symbols.isEmpty, !Task.isCancelled else { return }
         loading = true
         defer { loading = false }
-        let result = await store.refresh(symbols: symbols, manual: manual)
+        let result: AtlasPublicQuoteCache.Result
+        #if DEBUG && targetEnvironment(simulator)
+        if Self.testing {
+            let offline = ProcessInfo.processInfo.arguments.contains("--atlas-public-quotes-offline")
+            result = await store.refresh(symbols: symbols, manual: manual) { symbol in
+                guard !offline && symbol == "FICT.PA" else { throw AtlasMarketSearch.Failure.reply }
+                return AtlasPublicQuote(symbol: symbol, currency: "EUR", price: 71.31, marketTime: Date(timeIntervalSince1970: 1_755_600_000))
+            }
+        } else {
+            result = await store.refresh(symbols: symbols, manual: manual)
+        }
+        #else
+        result = await store.refresh(symbols: symbols, manual: manual)
+        #endif
         guard !Task.isCancelled else { return }
         quotes = result.values
         if result.requested == 0 {
