@@ -4,6 +4,8 @@ mod ledger_edits;
 mod asset_edits;
 #[path="budget_settings.rs"]
 mod budget_settings;
+#[path="security_edits.rs"]
+mod security_edits;
 
 // Compiled in tests only while the real file reader and mobile forms are being wired.
 use crate::{
@@ -75,6 +77,7 @@ pub fn apply(c: &Transaction<'_>, packet: &Envelope) -> Result<Receipt, String> 
             Ok(applied(id))
         }
         Mutation::CreateAsset(input) => asset_edits::create(c,input),
+        Mutation::CreateSecurity(input) => security_edits::create(c,id,input),
         Mutation::CreateBudgetOperation(input) => {
             let Ok(b) = serde_json::from_value::<BudgetOperation>(input.clone()) else {
                 return Ok(rejected("invalid_budget_entry"));
