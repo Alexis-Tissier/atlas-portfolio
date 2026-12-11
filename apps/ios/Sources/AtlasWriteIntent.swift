@@ -288,6 +288,8 @@ enum AtlasWriteIntent: Codable, Equatable {
     case securityCreate([String: AtlasRecordValue])
     case transactionImport(AtlasTransactionBatch)
     case bankImport(AtlasBankImportBatch)
+    case configureBudgetLink([String:AtlasRecordValue])
+    case applyBudgetLink([String:AtlasRecordValue])
 
     enum Key: CodingKey { case type, payload }
 
@@ -303,6 +305,8 @@ enum AtlasWriteIntent: Codable, Equatable {
             let raw = try c.decode(AtlasRecordPatch.self, forKey: .payload)
             if raw.collection == "budget" && raw.id != "budget-settings-v1" { self = .budgetPatch(try c.decode(AtlasBudgetPatch.self, forKey: .payload)) }
             else { self = .recordPatch(raw) }
+        case "configure_budget_link": self = .configureBudgetLink(try c.decode([String:AtlasRecordValue].self, forKey:.payload))
+        case "apply_budget_link": self = .applyBudgetLink(try c.decode([String:AtlasRecordValue].self, forKey:.payload))
         case "import_budget": self = .bankImport(try c.decode(AtlasBankImportBatch.self, forKey: .payload))
         case "import_transactions": self = .transactionImport(try c.decode(AtlasTransactionBatch.self, forKey: .payload))
         case "create_security": self = .securityCreate(try c.decode([String: AtlasRecordValue].self, forKey: .payload))
@@ -333,6 +337,8 @@ enum AtlasWriteIntent: Codable, Equatable {
         case .recordReplace(let value): try write("replace_record", value)
         case .recordDelete(let value): try write("delete_record", value)
         case .assetCreate(let value): try write("create_asset", value)
+        case .configureBudgetLink(let value): try write("configure_budget_link",value)
+        case .applyBudgetLink(let value): try write("apply_budget_link",value)
         case .bankImport(let value): try write("import_budget", value)
         case .transactionImport(let value): try write("import_transactions", value)
         case .securityCreate(let value): try write("create_security", value)

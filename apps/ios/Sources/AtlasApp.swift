@@ -19,7 +19,7 @@ struct AtlasRoot: View {
     var onWrite: ((AtlasWriteIntent) async throws -> Void)? = nil
     @State private var activeWrite: AtlasWriteSheetKind?
     private enum RecordTarget: Identifiable {
-        case account(AtlasAccount), trade(AtlasTrade), newAsset, asset(AtlasAsset), budgetSettings, newSecurity, transactionImport, bankImport
+        case account(AtlasAccount), trade(AtlasTrade), newAsset, asset(AtlasAsset), budgetSettings, newSecurity, transactionImport, bankImport, budgetLink
         var id: String {
             switch self {
             case .account(let a): return "account:" + a.id
@@ -29,6 +29,7 @@ struct AtlasRoot: View {
             case .newSecurity: return "new-security"
             case .transactionImport: return "transaction-import"
             case .bankImport: return "bank-import"
+            case .budgetLink: return "budget-link"
             case .asset(let a): return "asset:" + a.id
             }
         }
@@ -228,10 +229,15 @@ struct AtlasRoot: View {
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
                             if writeHandler != nil {
-                                if pairedCapability?.canImportBudget == true {
+                                if pairedCapability?.canImportBudget == true || pairedCapability?.canEditBudgetLink == true {
                                     Menu {
                                         Button("Ajouter une opération",systemImage:"plus") { activeWrite = .budget }
-                                        Button("Importer un relevé",systemImage:"doc.badge.plus") { activeRecord = .bankImport }
+                                        if pairedCapability?.canImportBudget == true {
+                                            Button("Importer un relevé",systemImage:"doc.badge.plus") { activeRecord = .bankImport }
+                                        }
+                                        if pairedCapability?.canEditBudgetLink == true {
+                                            Button("Liaison des comptes",systemImage:"link") { activeRecord = .budgetLink }
+                                        }
                                     } label: { Image(systemName:"plus") }
                                     .accessibilityLabel("Ajouter au budget")
                                     .accessibilityIdentifier("atlasAddBudgetOperation")
@@ -272,6 +278,10 @@ struct AtlasRoot: View {
                         }
                     case .newAsset:
                         if pairedCapability?.canEditAssets == true { AtlasAssetEditSheet(submit: submit) }
+                    case .budgetLink:
+                        if let capability = pairedCapability, capability.canEditBudgetLink, let bank = capability.budgetLink {
+                            AtlasBudgetLinkSheet(view:bank,accounts:snapshot.accounts,names:Array(Set(snapshot.movements.compactMap(\.account))).sorted(),submit:submit)
+                        }
                     case .bankImport:
                         if pairedCapability?.canImportBudget == true {
                             AtlasBudgetImportSheet(names:Array(Set(snapshot.movements.compactMap(\.account))).sorted(),submit:submit)
@@ -628,6 +638,15 @@ struct AtlasRoot: View {
             }
         case .assetCreate(let values):
             guard pairedCapability?.canEditAssets == true, AtlasAssetEditRecord.validCreate(values) else { throw AtlasQueueError.invalidEnvelope }
+        case .configureBudgetLink(let fields):
+            guard let cap = pairedCapability, cap.canEditBudgetLink,
+                  Set(fields.keys)==Set(["expected","source","currentId","savingsId","cutoff"]),
+                  fields["expected"] == (cap.budgetLink?.settings.map { .text($0.anchor) } ?? .null)
+                  else { throw AtlasQueueError.invalidEnvelope }
+        case .applyBudgetLink(let fields):
+            guard let cap = pairedCapability, cap.canEditBudgetLink, let plan = cap.budgetLink?.preview,
+                  plan.blocked == nil, plan.count>0, let anchor = plan.anchor,
+                  fields == ["anchor":.text(anchor)] else { throw AtlasQueueError.invalidEnvelope }
         case .bankImport(let batch):
             guard pairedCapability?.canImportBudget == true, batch.valid else { throw AtlasQueueError.invalidEnvelope }
         case .transactionImport(let batch):

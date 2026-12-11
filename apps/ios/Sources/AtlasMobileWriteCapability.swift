@@ -8,6 +8,8 @@ struct AtlasMobileWriteCapability: Codable, Equatable {
     let features: [String]
     let budgetEditRecords: [String: AtlasBudgetEditRecord]
     let budgetSettings: AtlasBudgetSettingsRecord?
+    let budgetLink: AtlasBudgetLinkView?
+    var canEditBudgetLink: Bool { valid && features.contains("budget_link_v1") && budgetLink?.valid == true }
     var canEditBudgetSettings: Bool { valid && features.contains("budget_settings_v1") && budgetSettings?.valid == true }
     let assetEditRecords: [String: AtlasAssetEditRecord]
     var canImportBudget: Bool { valid && features.contains("budget_import_v1") }
@@ -21,7 +23,7 @@ struct AtlasMobileWriteCapability: Codable, Equatable {
     var canEditTransactions: Bool { valid && features.contains("transaction_edit_v1") }
     var canEditBudget: Bool { valid && features.contains("budget_edit_v1") }
 
-    private enum Key: CodingKey { case datasetId, protocolVersion, receipts, features, budgetEditRecords, accountEditRecords, transactionEditRecords, securityCatalogue, assetEditRecords, budgetSettings }
+    private enum Key: CodingKey { case datasetId, protocolVersion, receipts, features, budgetEditRecords, accountEditRecords, transactionEditRecords, securityCatalogue, assetEditRecords, budgetSettings, budgetLink }
 
     // A malformed or future capability must disable writes, not block reading the
     // rest of an otherwise valid snapshot.
@@ -34,12 +36,13 @@ struct AtlasMobileWriteCapability: Codable, Equatable {
             features = (try? c.decode([String].self, forKey: .features)) ?? []
             budgetEditRecords = (try? c.decode([String:AtlasBudgetEditRecord].self, forKey: .budgetEditRecords)) ?? [:]
             budgetSettings = try? c.decode(AtlasBudgetSettingsRecord.self, forKey: .budgetSettings)
+            budgetLink = try? c.decode(AtlasBudgetLinkView.self, forKey: .budgetLink)
             assetEditRecords = (try? c.decode([String:AtlasAssetEditRecord].self, forKey: .assetEditRecords)) ?? [:]
             accountEditRecords = (try? c.decode([String:AtlasAccountEditRecord].self, forKey: .accountEditRecords)) ?? [:]
             transactionEditRecords = (try? c.decode([String:AtlasTransactionEditRecord].self, forKey: .transactionEditRecords)) ?? [:]
             securityCatalogue = (try? c.decode([AtlasMobileSecurity].self, forKey: .securityCatalogue)) ?? []
         } else {
-            datasetId = ""; protocolVersion = 0; receipts = []; features = []; budgetEditRecords = [:]; accountEditRecords = [:]; transactionEditRecords = [:]; securityCatalogue = []; assetEditRecords = [:]; budgetSettings = nil
+            datasetId = ""; protocolVersion = 0; receipts = []; features = []; budgetEditRecords = [:]; accountEditRecords = [:]; transactionEditRecords = [:]; securityCatalogue = []; assetEditRecords = [:]; budgetSettings = nil; budgetLink = nil
         }
     }
 
@@ -107,4 +110,31 @@ struct AtlasBudgetConflict: Equatable {
     let operationId: String
     let revision: Int
     let fields: [AtlasMobileReceipt.Result.ConflictField]
+}
+
+struct AtlasBudgetLinkView: Codable, Equatable {
+    struct Settings: Codable, Equatable {
+        let source:String, currentId:String, savingsId:String, cutoff:String, anchor:String
+    }
+    struct Preview: Codable, Equatable {
+        let count:Int
+        let currentDelta:Int64
+        let savingsDelta:Int64
+        let anchor:String?
+        let blocked:String?
+    }
+    let settings: Settings?
+    let preview: Preview?
+    var valid: Bool {
+        guard settings != nil || preview == nil else { return false }
+        if let s=settings, !Self.validAnchor(s.anchor) || s.source.isEmpty || s.currentId==s.savingsId || s.cutoff.count != 10 {return false}
+        if let p=preview {
+            guard p.count>=0,p.count<=200_000 else {return false}
+            if p.blocked == nil && p.anchor.map(Self.validAnchor) != true {return false}
+        }
+        return true
+    }
+    static func validAnchor(_ s:String) -> Bool {
+        s.utf8.count==16 && s.utf8.allSatisfy{(48...57).contains($0) || (97...102).contains($0)}
+    }
 }
