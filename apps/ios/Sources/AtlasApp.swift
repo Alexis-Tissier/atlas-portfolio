@@ -22,6 +22,7 @@ struct AtlasRoot: View {
     @AppStorage("atlas.mobile.write.binding") private var writeBinding = ""
     @State private var writePendingCount = 0
     @State private var writeConflicts = 0
+    @State private var budgetConflicts = [String: AtlasBudgetConflict]()
     @State private var writeUnavailable = 0
     @State private var writeFlushing = false
     @State private var writePublishCursor: String?
@@ -47,6 +48,20 @@ struct AtlasRoot: View {
         }
         #endif
         return onWrite
+    }
+    private var budgetEditRecords: [String: AtlasBudgetEditRecord] {
+        #if ATLAS_DRAFT_SYNC_UPLOADS
+        if let pair = writePair, pair.2 == writeBinding, pair.1.canEditBudget {
+            return pair.1.budgetEditRecords
+        }
+        #endif
+        return [:]
+    }
+    private var shownBudgetConflicts: [String: AtlasBudgetConflict] {
+        #if ATLAS_DRAFT_SYNC_UPLOADS
+        if let pair = writePair, pair.2 == writeBinding, pair.2 == writeLastBinding { return budgetConflicts }
+        #endif
+        return [:]
     }
     private func writeAction(_ kind: AtlasWriteSheetKind, _ id: String) -> AtlasWriteButton {
         AtlasWriteButton(title: kind.title, id: id) { activeWrite = kind }
@@ -115,7 +130,8 @@ struct AtlasRoot: View {
             NavigationStack { AtlasPerformance(snapshot: snapshot, hidden: hidden) }
                 .tabItem { Label(AtlasTab.performance.name, systemImage: AtlasTab.performance.icon) }.tag(AtlasTab.performance)
             NavigationStack {
-                AtlasBudget(snapshot: snapshot, hidden: hidden)
+                AtlasBudget(snapshot: snapshot, hidden: hidden, editRecords: budgetEditRecords,
+                            conflicts: shownBudgetConflicts, submitBudgetEdit: writeHandler)
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
                             if writeHandler != nil { writeAction(.budget, "atlasAddBudgetOperation") }
@@ -385,6 +401,18 @@ struct AtlasRoot: View {
 
     @MainActor private func submitDraftWrite(_ intent: AtlasWriteIntent) async throws {
         guard phase == .active, let pair = writePair, pair.2 == writeBinding else { throw AtlasQueueError.invalidEnvelope }
+        switch intent {
+        case .budgetPatch(let p):
+            guard p.collection == "budget", let current = budgetEditRecords[p.id], current.fields.valid,
+                  !p.changes.isEmpty, Set(p.expected.keys) == Set(p.changes.keys) else { throw AtlasQueueError.invalidEnvelope }
+            let source = ["note": current.fields.note, "categoryOverride": current.fields.categoryOverride,
+                          "natureOverride": current.fields.natureOverride]
+            guard p.expected.allSatisfy({ source[$0.key] == $0.value }) else { throw AtlasQueueError.invalidEnvelope }
+        case .budgetDelete(let p):
+            guard p.collection == "budget", let current = budgetEditRecords[p.id]?.confirmedDelete,
+                  current == p.expected else { throw AtlasQueueError.invalidEnvelope }
+        default: break
+        }
         let queue = try AtlasPendingQueue.appLocal()
         let staged = try await queue.enqueue(intent, datasetId: pair.1.datasetId,
                                              operationId: UUID().uuidString.lowercased(), phrase: sessionPhrase)
@@ -405,6 +433,7 @@ struct AtlasRoot: View {
               let eligible = writePair, eligible.2 == writeBinding else { return }
         if writeLastBinding != eligible.2 {
             writePublishCursor = nil
+            budgetConflicts = [:]
             writeLastBinding = eligible.2
         }
         writeFlushing = true
@@ -414,6 +443,7 @@ struct AtlasRoot: View {
             // The capability comes only from the accepted local AES-GCM copy.
             let results = try await queue.resolve(authenticated: eligible.1, phrase: sessionPhrase)
             writeConflicts = results.conflicts.count
+            budgetConflicts = results.budgetConflicts
             writeUnavailable = results.rejections.count
             writePendingCount = try await queue.count(datasetId: eligible.1.datasetId)
             let excluded = Set(results.conflicts.keys).union(results.rejections.keys)
