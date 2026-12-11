@@ -1,0 +1,29 @@
+name: Atlas iOS draft write forms
+on:
+  push:
+    branches: [atlas-ios-draft-write-forms]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-26
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate draft amounts and intent wire format
+        run: |
+          swiftc apps/ios/Sources/AtlasWriteIntent.swift apps/ios/tests/write-intents/main.swift -o "$RUNNER_TEMP/atlas-write-tests"
+          "$RUNNER_TEMP/atlas-write-tests"
+      - name: Compile physical device build (not for distribution)
+        working-directory: apps/ios
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+          xcodebuild -project AtlasMobile.xcodeproj -scheme AtlasMobile -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/atlas-write-device" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/write-device.txt" 2>&1 || { tail -100 "$RUNNER_TEMP/write-device.txt"; exit 1; }
+      - name: Exercise draft sheets without persistence
+        working-directory: apps/ios
+        run: |
+          DEVICE="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=[d for group in json.load(sys.stdin)["devices"].values() for d in group if d["name"].startswith("iPhone")]; print(next((d for d in devices if d["name"]=="iPhone 17"),devices[0])["udid"])')"
+          xcrun simctl boot "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcodebuild test -project AtlasMobile.xcodeproj -scheme AtlasMobile -destination "id=$DEVICE" -only-testing:AtlasMobileUITests/AtlasWriteUITests -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/atlas-write-sim" CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- > "$RUNNER_TEMP/write-sim.txt" 2>&1 || { tail -100 "$RUNNER_TEMP/write-sim.txt"; exit 1; }

@@ -13,6 +13,22 @@ import UniformTypeIdentifiers
 }
 
 struct AtlasRoot: View {
+    // Provided by the durable encrypted write queue in the upcoming sync phase.
+    // Missing in normal builds until the integration is verified.
+    var onWrite: ((AtlasWriteIntent) async throws -> Void)? = nil
+    @State private var activeWrite: AtlasWriteSheetKind?
+    private var writeHandler: ((AtlasWriteIntent) async throws -> Void)? {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--atlas-write-form-test") {
+            return { _ in }
+        }
+        #endif
+        guard !demo && vaultReady && !sessionPhrase.isEmpty else { return nil }
+        return onWrite
+    }
+    private func writeAction(_ kind: AtlasWriteSheetKind, _ id: String) -> AtlasWriteButton {
+        AtlasWriteButton(title: kind.title, id: id) { activeWrite = kind }
+    }
     @State private var snapshot = AtlasSnapshot.demo
     @State private var demo = true
     @State private var hidden = false
@@ -40,7 +56,8 @@ struct AtlasRoot: View {
     var body: some View {
         TabView(selection: $selected) {
             NavigationStack {
-                AtlasHome(snapshot: snapshot, demo: demo, hidden: hidden, onSync: { showSync = true })
+                AtlasHome(snapshot: snapshot, demo: demo, hidden: hidden, onSync: { showSync = true },
+                          onAddAccount: writeHandler == nil ? nil : { activeWrite = .account })
                     .toolbar {
                         ToolbarItem(placement: .principal) {
                             HStack(spacing: 8) {
@@ -64,11 +81,25 @@ struct AtlasRoot: View {
             .tabItem { Label(AtlasTab.home.name, systemImage: AtlasTab.home.icon) }.tag(AtlasTab.home)
             NavigationStack { AtlasPositions(snapshot: snapshot, demo: demo, hidden: hidden) }
                 .tabItem { Label(AtlasTab.positions.name, systemImage: AtlasTab.positions.icon) }.tag(AtlasTab.positions)
-            NavigationStack { AtlasTrades(snapshot: snapshot, hidden: hidden) }
+            NavigationStack {
+                AtlasTrades(snapshot: snapshot, hidden: hidden)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            if writeHandler != nil { writeAction(.transaction, "atlasAddTransaction") }
+                        }
+                    }
+            }
                 .tabItem { Label(AtlasTab.transactions.name, systemImage: AtlasTab.transactions.icon) }.tag(AtlasTab.transactions)
             NavigationStack { AtlasPerformance(snapshot: snapshot, hidden: hidden) }
                 .tabItem { Label(AtlasTab.performance.name, systemImage: AtlasTab.performance.icon) }.tag(AtlasTab.performance)
-            NavigationStack { AtlasBudget(snapshot: snapshot, hidden: hidden) }
+            NavigationStack {
+                AtlasBudget(snapshot: snapshot, hidden: hidden)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            if writeHandler != nil { writeAction(.budget, "atlasAddBudgetOperation") }
+                        }
+                    }
+            }
                 .tabItem { Label(AtlasTab.budget.name, systemImage: AtlasTab.budget.icon) }.tag(AtlasTab.budget)
         }
         .background { AtlasBackground() }
@@ -83,6 +114,12 @@ struct AtlasRoot: View {
         .sheet(isPresented: $showSync) {
             NavigationStack { syncForm.toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fermer") { showSync = false } } } }
                 .overlay { if phase == .background && hasLocal { privateCover } }
+        }
+        .sheet(item: $activeWrite) { kind in
+            if let submit = writeHandler {
+                AtlasWriteSheet(kind: kind, snapshot: snapshot, submit: submit)
+                    .overlay { if phase != .active { privateCover } }
+            }
         }
         .onAppear { loadVaultStatus() }
         .task(id: phase) {

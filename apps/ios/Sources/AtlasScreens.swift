@@ -163,6 +163,7 @@ private struct HistoryChart: View {
 struct AtlasHome: View {
     let snapshot: AtlasSnapshot, demo: Bool, hidden: Bool
     let onSync: () -> Void
+    var onAddAccount: (() -> Void)? = nil
     @Environment(\.colorScheme) var scheme
     var fmt: AtlasFormat { .init(hidden: hidden) }
 
@@ -171,7 +172,12 @@ struct AtlasHome: View {
             VStack(alignment: .leading, spacing: 23) {
                 hero
                 VStack(alignment: .leading, spacing: 11) {
-                    sectionTitle("Mes comptes", detail: "\(snapshot.accounts.count)")
+                    HStack(spacing: 8) {
+                        sectionTitle("Mes comptes", detail: "\(snapshot.accounts.count)")
+                        if let onAddAccount {
+                            AtlasWriteButton(title: "Nouveau compte", id: "atlasAddAccount", action: onAddAccount)
+                        }
+                    }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 146), spacing: 9)], spacing: 9) {
                         ForEach(snapshot.accounts) { account in accountTile(account) }
                     }
