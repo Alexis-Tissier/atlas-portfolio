@@ -19,12 +19,13 @@ struct AtlasRoot: View {
     var onWrite: ((AtlasWriteIntent) async throws -> Void)? = nil
     @State private var activeWrite: AtlasWriteSheetKind?
     private enum RecordTarget: Identifiable {
-        case account(AtlasAccount), trade(AtlasTrade), newAsset, asset(AtlasAsset)
+        case account(AtlasAccount), trade(AtlasTrade), newAsset, asset(AtlasAsset), budgetSettings
         var id: String {
             switch self {
             case .account(let a): return "account:" + a.id
             case .trade(let t): return "trade:" + t.id
             case .newAsset: return "new-asset"
+            case .budgetSettings: return "budget-settings"
             case .asset(let a): return "asset:" + a.id
             }
         }
@@ -193,7 +194,8 @@ struct AtlasRoot: View {
                 .tabItem { Label(AtlasTab.performance.name, systemImage: AtlasTab.performance.icon) }.tag(AtlasTab.performance)
             NavigationStack {
                 AtlasBudget(snapshot: snapshot, hidden: hidden, editRecords: budgetEditRecords,
-                            conflicts: shownBudgetConflicts, submitBudgetEdit: writeHandler, keepPCForBudget: classifyBudgetConflict)
+                            conflicts: shownBudgetConflicts, submitBudgetEdit: writeHandler, keepPCForBudget: classifyBudgetConflict,
+                            onSettings: pairedCapability?.canEditBudgetSettings == true ? { activeRecord = .budgetSettings } : nil)
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
                             if writeHandler != nil { writeAction(.budget, "atlasAddBudgetOperation") }
@@ -231,6 +233,10 @@ struct AtlasRoot: View {
                         }
                     case .newAsset:
                         if pairedCapability?.canEditAssets == true { AtlasAssetEditSheet(submit: submit) }
+                    case .budgetSettings:
+                        if let capability = pairedCapability, capability.canEditBudgetSettings, let record = capability.budgetSettings {
+                            AtlasBudgetSettingsSheet(record: record, submit: submit)
+                        }
                     case .asset(let a):
                         if let record = editableAssets[a.id] {
                             AtlasAssetEditSheet(asset: a, authenticated: record, submit: submit)
@@ -507,6 +513,15 @@ struct AtlasRoot: View {
                 allowed = ["note"]; current = editableTransactions[p.id]?.fields
             case "assets":
                 allowed = ["name","valueCents","purchaseCents","debtCents","included"]; current = editableAssets[p.id]?.fields
+            case "budget":
+                guard let cap = pairedCapability, cap.canEditBudgetSettings, let settings = cap.budgetSettings,
+                      p.id == settings.id else { throw AtlasQueueError.invalidEnvelope }
+                allowed = ["rules","merchants","categories"]; current = settings.fields.wire
+                if let categories = p.changes["categories"] {
+                    guard case .list(let new) = categories, new.count <= 250,
+                          settings.fields.categories.allSatisfy({ new.contains(.text($0)) })
+                    else { throw AtlasQueueError.invalidEnvelope }
+                }
             default: throw AtlasQueueError.invalidEnvelope
             }
             guard let current, !p.changes.isEmpty, Set(p.expected.keys) == Set(p.changes.keys),
