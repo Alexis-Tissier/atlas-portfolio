@@ -38,6 +38,16 @@ import Foundation
         let oldCapability = Data("{\"datasetId\":\"e16a36d1-457a-4f20-8c4c-f7a17bcb9cdb\",\"protocolVersion\":1,\"receipts\":[],\"features\":[\"budget_edit_v1\"]}".utf8)
         let old = try JSONDecoder().decode(AtlasMobileWriteCapability.self, from: oldCapability)
         precondition(old.valid && !old.canEditAccounts && !old.canEditTransactions && old.canEditBudget)
-        print("Verified account fields, null/raw transaction anchors, canonical buy/sell amount, explicit deletion and legacy gates.")
+        let vehicle: [String:AtlasRecordValue] = ["kind":.text("vehicle"),"name":.text("Fictif"),"valueCents":.number(1234),
+            "purchaseCents":.null,"debtCents":.null,"included":.flag(true)]
+        precondition(AtlasAssetEditRecord.validCreate(vehicle))
+        var invalid = vehicle; invalid["debtCents"] = .number(1)
+        precondition(!AtlasAssetEditRecord.validCreate(invalid))
+        invalid = vehicle; invalid["valueCents"] = .number(10.5)
+        precondition(!AtlasAssetEditRecord.validCreate(invalid))
+        let encodedAsset = try JSONEncoder().encode(AtlasWriteIntent.assetCreate(vehicle))
+        let decodedAsset = try JSONDecoder().decode(AtlasWriteIntent.self, from: encodedAsset)
+        precondition(decodedAsset == .assetCreate(vehicle))
+        print("Verified account, transaction and asset wire types and legacy gates.")
     }
 }
