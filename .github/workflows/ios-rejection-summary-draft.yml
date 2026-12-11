@@ -5,15 +5,20 @@ on:
 permissions:
   contents: read
 jobs:
-  verify:
-    runs-on: macos-26
-    timeout-minutes: 14
+  projection:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - name: Verify the privacy-safe rejection projection
         run: |
           swiftc apps/ios/Sources/AtlasRejectionSummary.swift apps/ios/tests/write-queue/verify-rejection-summary.swift -o "$RUNNER_TEMP/receipt-summary-test"
           "$RUNNER_TEMP/receipt-summary-test"
+  device:
+    runs-on: macos-26
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
       - name: Compile physical device build (no package)
         working-directory: apps/ios
         run: |
