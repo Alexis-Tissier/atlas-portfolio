@@ -1,0 +1,85 @@
+name: Atlas Windows paired release validation
+on:
+  push:
+    branches: [atlas-windows-paired-release-validation]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --manifest-path packages/mobile-inbox-draft/Cargo.toml
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install cryptography==45.0.7
+      - run: python -m unittest discover -s packages/mobile-inbox-draft -p 'test_*.py'
+
+  atlas-domain:
+    needs: verify
+    runs-on: windows-latest
+    env:
+      ATLAS_DRAFT_SYNC_UPLOADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+      - run: python -m pip install cryptography==45.0.7 pyinstaller==6.15.0
+      - run: python -m PyInstaller --clean --noconfirm --onefile --name atlas-sync --paths packages/mobile-inbox-draft --distpath apps/desktop/src-tauri/resources apps/desktop/mobile-sync/atlas_sync.py
+      - shell: pwsh
+        run: |
+          $env:ATLAS_SYNC_EXE = (Resolve-Path apps/desktop/src-tauri/resources/atlas-sync.exe).Path
+          $env:PYTHONPATH = (Resolve-Path packages/mobile-inbox-draft).Path
+          python -m unittest discover -s apps/desktop/mobile-sync -p 'test_*.py'
+      - run: npm ci
+        working-directory: apps/desktop
+      - run: npm run check
+        working-directory: apps/desktop
+      - shell: pwsh
+        run: |
+          $env:ATLAS_SYNC_EXE = (Resolve-Path apps/desktop/src-tauri/resources/atlas-sync.exe).Path
+          $env:PYTHONPATH = (Resolve-Path apps/desktop/mobile-sync).Path
+          $env:ATLAS_SYNC_TEST_ROOT = Join-Path $env:RUNNER_TEMP ("atlas-sync-fixture-" + [guid]::NewGuid().ToString())
+          python packages/mobile-inbox-draft/paired_fixture.py setup $env:ATLAS_SYNC_TEST_ROOT
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python packages/mobile-inbox-draft/paired_fixture.py verify $env:ATLAS_SYNC_TEST_ROOT
+      - name: Build private verified installer
+        run: npm run tauri build -- --bundles nsis
+        working-directory: apps/desktop
+      - name: Smoke-install into an ephemeral Windows directory and check bundled sync helper
+        shell: pwsh
+        run: |
+          $artifacts = Join-Path $env:RUNNER_TEMP "atlas-final-windows"
+          New-Item -ItemType Directory -Force $artifacts | Out-Null
+          $files = @(Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis -Filter "*setup.exe")
+          if ($files.Count -ne 1) { throw "Expected one NSIS setup executable" }
+          $dir = Join-Path $env:RUNNER_TEMP "atlas-clean-install"
+          $p = Start-Process -FilePath $files[0].FullName -ArgumentList @('/S', "/D=$dir") -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "NSIS installation failed: $($p.ExitCode)" }
+          $main = Get-ChildItem $dir -Filter 'atlas-portfolio.exe'
+          if (!$main -or !$main.Length) { throw "App not present after installation" }
+          $helper = Join-Path $dir "resources/atlas-sync.exe"
+          if (!(Test-Path $helper)) { throw "Encrypted-sync helper not present after installation" }
+          if ((Get-FileHash $helper).Hash -ne (Get-FileHash apps/desktop/src-tauri/resources/atlas-sync.exe).Hash) { throw "Installer packed a different sync helper" }
+          Copy-Item $files[0].FullName $artifacts
+          "$((Get-FileHash $files[0].FullName).Hash.ToLowerInvariant())  $($files[0].Name)" | Set-Content -Encoding ascii (Join-Path $artifacts "SHA256SUMS.txt")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Atlas-Windows-0.1.22
+          path: ${{ runner.temp }}/atlas-final-windows
+          retention-days: 7
+          if-no-files-found: error
