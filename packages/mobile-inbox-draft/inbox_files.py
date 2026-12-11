@@ -128,6 +128,22 @@ def _portfolio_edit_records(conn):
     return {"accountEditRecords":accounts,"transactionEditRecords":tx,"securityCatalogue":catalogue}
 
 
+def _asset_edit_records(conn, tables):
+    out={}
+    if {"personal_vehicles","personal_vehicle_exclusions"} <= tables:
+        query="""SELECT v.id,v.name,v.estimated_cents,v.purchase_cents,v.valued_on,e.vehicle_id IS NULL
+                 FROM personal_vehicles v LEFT JOIN personal_vehicle_exclusions e ON e.vehicle_id=v.id"""
+        for i,name,value,purchase,day,on in conn.execute(query):
+            out[f"v{i}"]={"fields":{"kind":"vehicle","name":name,"valueCents":value,"purchaseCents":purchase,
+                                   "debtCents":None,"included":bool(on),"valuedOn":day},"canDelete":True}
+    if "personal_properties" in tables:
+        query="SELECT id,name,estimated_cents,mortgage_cents,valued_on,include_in_net_worth FROM personal_properties"
+        for i,name,value,debt,day,on in conn.execute(query):
+            out[f"p{i}"]={"fields":{"kind":"property","name":name,"valueCents":value,"purchaseCents":None,
+                                   "debtCents":debt,"included":bool(on),"valuedOn":day},"canDelete":True}
+    return out
+
+
 def advertise(conn: sqlite3.Connection, extras: dict):
     """Attach the opt-in dataset and recent receipts from one consistent SQLite snapshot."""
     import json
@@ -149,4 +165,5 @@ def advertise(conn: sqlite3.Connection, extras: dict):
     tables = set(x[0] for x in conn.execute("SELECT name FROM sqlite_master WHERE type='table'"))
     if {"accounts","transactions","securities"} <= tables:
         extras["mobileSync"].update(_portfolio_edit_records(conn))
-        extras["mobileSync"]["features"] += ["account_edit_v1","transaction_edit_v1"]
+        extras["mobileSync"]["features"] += ["account_edit_v1","transaction_edit_v1","asset_edit_v1"]
+        extras["mobileSync"]["assetEditRecords"] = _asset_edit_records(conn,tables)

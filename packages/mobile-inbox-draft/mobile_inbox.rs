@@ -38,6 +38,7 @@ pub enum Mutation {
     CreateCashTransaction(Value),
     CreateTradeTransaction(Value),
     CreateBudgetOperation(Value),
+    CreateAsset(Value),
     PatchRecord(Patch),
     DeleteRecord(DeleteRecord),
     ReplaceRecord(ReplaceRecord),
@@ -75,6 +76,7 @@ pub enum Collection {
     Accounts,
     Transactions,
     Budget,
+    Assets,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

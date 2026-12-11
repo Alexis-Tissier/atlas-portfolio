@@ -1,5 +1,7 @@
 #[path="ledger_edits.rs"]
 mod ledger_edits;
+#[path="asset_edits.rs"]
+mod asset_edits;
 
 // Compiled in tests only while the real file reader and mobile forms are being wired.
 use crate::{
@@ -70,6 +72,7 @@ pub fn apply(c: &Transaction<'_>, packet: &Envelope) -> Result<Receipt, String> 
             insert_stored_transaction(c,&t)?;
             Ok(applied(id))
         }
+        Mutation::CreateAsset(input) => asset_edits::create(c,input),
         Mutation::CreateBudgetOperation(input) => {
             let Ok(b) = serde_json::from_value::<BudgetOperation>(input.clone()) else {
                 return Ok(rejected("invalid_budget_entry"));
@@ -103,10 +106,12 @@ pub fn apply(c: &Transaction<'_>, packet: &Envelope) -> Result<Receipt, String> 
         }
         Mutation::PatchRecord(p) if matches!(p.collection, Collection::Budget) => patch_budget(c, p),
         Mutation::PatchRecord(p) if matches!(p.collection, Collection::Accounts) => ledger_edits::patch_account(c,p),
+        Mutation::PatchRecord(p) if matches!(p.collection,Collection::Assets) => asset_edits::patch(c,p),
         Mutation::PatchRecord(p) => patch(c,p),
         Mutation::ReplaceRecord(p) => ledger_edits::replace_transaction(c,p),
         Mutation::DeleteRecord(d) if matches!(d.collection, Collection::Budget) => delete_budget(c, d),
         Mutation::DeleteRecord(d) if matches!(d.collection, Collection::Transactions) => ledger_edits::delete_transaction(c,d),
+        Mutation::DeleteRecord(d) if matches!(d.collection,Collection::Assets) => asset_edits::delete(c,d),
         Mutation::DeleteRecord(_) => Ok(rejected("unsupported_delete")),
     }
 }
