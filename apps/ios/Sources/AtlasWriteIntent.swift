@@ -391,3 +391,44 @@ enum AtlasDraftValidation {
         decimal(raw, scale: scale).map { NSDecimalNumber(decimal: $0).doubleValue }
     }
 }
+
+/// A local journal projection, never part of the confirmed portfolio or exports.
+struct AtlasLocalTransaction: Identifiable, Equatable {
+    enum Status: Equatable { case pending, rejected, conflict }
+    let id: String
+    let deviceId: String?
+    let type: String
+    let date: String
+    let scope: [String]
+    let security: String?
+    let amount: Double
+    var status: Status
+
+    init?(id: String, deviceId: String? = nil, mutation: AtlasWriteIntent, status: Status = .pending) {
+        self.id = id
+        self.deviceId = deviceId
+        self.status = status
+        switch mutation {
+        case .trade(let t):
+            guard let total = AtlasTransactionEditRecord.tradeAmount(kind: t.transaction_type, quantity: t.quantity, price: t.price, fees: t.fees) else { return nil }
+            type = t.transaction_type; date = t.date; scope = [t.account_id]; security = t.security_id; amount = total
+        case .cash(let t):
+            guard ["deposit", "withdrawal", "transfer", "dividend", "fee"].contains(t.transaction_type),
+                  t.amount.isFinite, t.amount > 0 else { return nil }
+            type = t.transaction_type; date = t.date; scope = [t.from_account_id, t.to_account_id].compactMap { $0 }
+            security = t.security_id; amount = t.amount
+        default: return nil
+        }
+    }
+
+    static let kinds = ["buy":"Achat", "sell":"Vente", "deposit":"Versement", "withdrawal":"Retrait",
+                        "transfer":"Virement", "dividend":"Dividende", "fee":"Frais"]
+    var kind: String { Self.kinds[type] ?? type }
+    var statusLabel: String {
+        switch status {
+        case .pending: return "En attente du PC"
+        case .conflict: return "Conflit de synchronisation"
+        case .rejected: return "Refusée par le PC"
+        }
+    }
+}
