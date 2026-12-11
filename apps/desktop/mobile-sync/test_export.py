@@ -1,3 +1,4 @@
+from contextlib import closing
 import json
 import sqlite3
 import sys
@@ -63,7 +64,7 @@ class ExportTests(unittest.TestCase):
     def test_snapshot(self):
         with tempfile.TemporaryDirectory() as d:
             path=Path(d)/"atlas.sqlite"
-            with sqlite3.connect(path) as db:
+            with closing(sqlite3.connect(path)) as db:
                 fixture(db)
             before=path.read_bytes()
             p=snapshot_from(path)
@@ -83,7 +84,7 @@ class ExportTests(unittest.TestCase):
             self.assertEqual(p["extras"]["quoteSymbols"]["w"],"DEMO.PA")
             self.assertTrue(encrypt(p,"test-only-passphrase").startswith(b"ATLAS01"))
     def test_history_recovery_mirrors_desktop(self):
-        with sqlite3.connect(":memory:") as db:
+        with closing(sqlite3.connect(":memory:")) as db:
             db.executescript(SCHEMA.read_text(encoding="utf-8"))
             db.executescript("""
             INSERT INTO accounts (id,name,type,cash_balance,include_in_net_worth) VALUES
@@ -131,7 +132,7 @@ if __name__=="__main__":
     if len(sys.argv)>2 and sys.argv[1] in ("--preview", "--encrypted-fixture"):
         with tempfile.TemporaryDirectory() as d:
             path=Path(d)/"atlas.sqlite"
-            with sqlite3.connect(path) as db: fixture(db)
+            with closing(sqlite3.connect(path)) as db: fixture(db)
             p=snapshot_from(path)
             p["created"]="Démonstration fictive"
             if sys.argv[1] == "--preview":
