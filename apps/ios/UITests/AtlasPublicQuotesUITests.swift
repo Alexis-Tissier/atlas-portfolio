@@ -6,7 +6,7 @@ final class AtlasPublicQuotesUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--atlas-public-quotes-test", "--atlas-public-quotes-reset"]
         app.launch()
-        app.tabBars.buttons["Positions"].tap()
+        app.atlasTab("positions","Positions").tap()
         let update = app.buttons["atlasRefreshPublicQuotes"]
         XCTAssertTrue(update.waitForExistence(timeout: 10))
         update.tap()
@@ -15,15 +15,15 @@ final class AtlasPublicQuotesUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["--atlas-public-quotes-test", "--atlas-public-quotes-offline"]
         app.launch()
-        app.tabBars.buttons["Positions"].tap()
+        app.atlasTab("positions","Positions").tap()
         XCTAssertTrue(estimate.waitForExistence(timeout: 12))
         app.buttons.containing(.staticText, identifier:"Action synthétique").firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Cours PC importé"].waitForExistence(timeout: 12))
         for _ in 0..<4 where !app.staticTexts["Heure du cours"].exists { app.swipeUp() }
         XCTAssertTrue(app.staticTexts["Heure du cours"].exists)
-        app.tabBars.buttons["Accueil"].tap()
+        app.atlasTab("home","Accueil").tap()
         app.buttons["atlasPrivacy"].tap()
-        app.tabBars.buttons["Positions"].tap()
+        app.atlasTab("positions","Positions").tap()
         XCTAssertFalse(app.staticTexts["Heure du cours"].exists)
     }
 }
