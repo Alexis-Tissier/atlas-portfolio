@@ -10,6 +10,7 @@ struct AtlasMobileWriteCapability: Codable, Equatable {
     let budgetSettings: AtlasBudgetSettingsRecord?
     var canEditBudgetSettings: Bool { valid && features.contains("budget_settings_v1") && budgetSettings?.valid == true }
     let assetEditRecords: [String: AtlasAssetEditRecord]
+    var canImportTransactions: Bool { valid && features.contains("transaction_import_v1") }
     var canCreateSecurity: Bool { valid && features.contains("security_create_v1") }
     var canEditAssets: Bool { valid && features.contains("asset_edit_v1") }
     let accountEditRecords: [String: AtlasAccountEditRecord]

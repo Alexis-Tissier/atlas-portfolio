@@ -19,7 +19,7 @@ struct AtlasRoot: View {
     var onWrite: ((AtlasWriteIntent) async throws -> Void)? = nil
     @State private var activeWrite: AtlasWriteSheetKind?
     private enum RecordTarget: Identifiable {
-        case account(AtlasAccount), trade(AtlasTrade), newAsset, asset(AtlasAsset), budgetSettings, newSecurity
+        case account(AtlasAccount), trade(AtlasTrade), newAsset, asset(AtlasAsset), budgetSettings, newSecurity, transactionImport
         var id: String {
             switch self {
             case .account(let a): return "account:" + a.id
@@ -27,13 +27,21 @@ struct AtlasRoot: View {
             case .newAsset: return "new-asset"
             case .budgetSettings: return "budget-settings"
             case .newSecurity: return "new-security"
+            case .transactionImport: return "transaction-import"
             case .asset(let a): return "asset:" + a.id
             }
         }
     }
     @State private var activeRecord: RecordTarget?
+    @State private var exportingTrades = false
+    @State private var tradeExportDocument: AtlasCSVFile?
 
     private var pairedCapability: AtlasMobileWriteCapability? {
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("--atlas-paired-forms-test") {
+            return AtlasSyntheticPair.capability
+        }
+        #endif
         #if ATLAS_DRAFT_SYNC_UPLOADS
         if let pair = writePair, pair.2 == writeBinding { return pair.1 }
         #endif
@@ -89,6 +97,11 @@ struct AtlasRoot: View {
         if ProcessInfo.processInfo.arguments.contains("--atlas-write-form-test") {
             return { _ in }
         }
+        #if targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("--atlas-paired-forms-test") {
+            return { _ in }
+        }
+        #endif
         #endif
         guard !demo && vaultReady && !sessionPhrase.isEmpty else { return nil }
         #if ATLAS_DRAFT_SYNC_UPLOADS
@@ -99,12 +112,8 @@ struct AtlasRoot: View {
         return onWrite
     }
     private var budgetEditRecords: [String: AtlasBudgetEditRecord] {
-        #if ATLAS_DRAFT_SYNC_UPLOADS
-        if let pair = writePair, pair.2 == writeBinding, pair.1.canEditBudget {
-            return pair.1.budgetEditRecords
-        }
-        #endif
-        return [:]
+        guard let capability = pairedCapability, capability.canEditBudget else { return [:] }
+        return capability.budgetEditRecords
     }
     private var shownBudgetConflicts: [String: AtlasBudgetConflict] {
         #if ATLAS_DRAFT_SYNC_UPLOADS
@@ -187,13 +196,23 @@ struct AtlasRoot: View {
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
                             if writeHandler != nil {
-                                if pairedCapability?.canCreateSecurity == true {
+                                if pairedCapability?.canCreateSecurity == true || pairedCapability?.canImportTransactions == true {
                                     Menu {
                                         Button("Nouvelle transaction", systemImage: "arrow.left.arrow.right") { activeWrite = .transaction }
-                                        Button("Ajouter un titre", systemImage: "chart.line.uptrend.xyaxis") { activeRecord = .newSecurity }
+                                        if pairedCapability?.canCreateSecurity == true {
+                                            Button("Ajouter un titre", systemImage: "chart.line.uptrend.xyaxis") { activeRecord = .newSecurity }
+                                        }
+                                        if pairedCapability?.canImportTransactions == true {
+                                            Button("Importer un CSV", systemImage: "doc.badge.plus") { activeRecord = .transactionImport }
+                                        }
                                     } label: { Image(systemName: "plus") }
                                     .accessibilityLabel("Ajouter").accessibilityIdentifier("atlasAddTransactionOrSecurity")
                                 } else { writeAction(.transaction, "atlasAddTransaction") }
+                            }
+                        }
+                        ToolbarItem(placement: .topBarTrailing) {
+                            if !demo && !hidden && !(snapshot.extras?.trades.isEmpty ?? true) {
+                                Button("Exporter les transactions",systemImage:"square.and.arrow.up",action:exportTrades).labelStyle(.iconOnly)
                             }
                         }
                     }
@@ -232,6 +251,7 @@ struct AtlasRoot: View {
                     .overlay { if phase != .active { privateCover } }
             }
         }
+        .fileExporter(isPresented:$exportingTrades,document:tradeExportDocument,contentType:.commaSeparatedText,defaultFilename:"Transactions-Atlas") {_ in tradeExportDocument = nil }
         .sheet(item: $activeRecord) { target in
             if let submit = writeHandler {
                 Group {
@@ -242,6 +262,10 @@ struct AtlasRoot: View {
                         }
                     case .newAsset:
                         if pairedCapability?.canEditAssets == true { AtlasAssetEditSheet(submit: submit) }
+                    case .transactionImport:
+                        if pairedCapability?.canImportTransactions == true {
+                            AtlasTransactionImportSheet(accounts:snapshot.accounts,securities:securityChoices,submit:submit)
+                        }
                     case .newSecurity:
                         if pairedCapability?.canCreateSecurity == true {
                             AtlasSecurityCreateSheet(catalogue: securityChoices, submit: submit)
@@ -265,6 +289,9 @@ struct AtlasRoot: View {
         }
         .onAppear { loadVaultStatus() }
         .task(id: phase) {
+            #if DEBUG && targetEnvironment(simulator)
+            if ProcessInfo.processInfo.arguments.contains("--atlas-paired-forms-test") { return }
+            #endif
             guard phase == .active else { return }
             followSource = await AtlasFileSync.shared.source()
             await AtlasFileSync.shared.scheduleIfPossible()
@@ -314,7 +341,30 @@ struct AtlasRoot: View {
         }.frame(maxWidth: .infinity, maxHeight: .infinity).ignoresSafeArea(.container)
     }
 
+    private func exportTrades() {
+        guard !demo && !hidden, let trades = snapshot.extras?.trades else { return }
+        let types = Set(["buy","sell","deposit","withdrawal","transfer","dividend","fee"])
+        let names = Dictionary(snapshot.accounts.map{($0.id,$0.name)},uniquingKeysWith:{a,_ in a})
+        var grid = [AtlasLocalCSV.transactionsHeader]
+        func accountName(_ id:String?) -> String { id.flatMap{names[$0]} ?? "" }
+        func number(_ value:Double?) -> String { value.map { String($0) } ?? "" }
+        for t in trades where types.contains(t.type) {
+            let note = editableTransactions[t.id]?.fields["note"]?.text ?? ""
+            grid.append([String(t.date.prefix(10)),t.type,accountName(t.from),accountName(t.to),
+                         accountName(t.account),t.ticker ?? "",number(t.quantity),number(t.price),
+                         number(t.fees),number(t.amount),note])
+        }
+        guard grid.count > 1 else { return }
+        tradeExportDocument = AtlasCSVFile(AtlasLocalCSV.document(rows:grid,trustedNumericColumns:[6,7,8,9]))
+        exportingTrades = true
+    }
+
     private func loadVaultStatus() {
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("--atlas-paired-forms-test") {
+            snapshot = .demo; demo = true; vaultReady = true; return
+        }
+        #endif
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--atlas-reset-test-keychain") { AtlasKeychain.clear() }
         if ProcessInfo.processInfo.arguments.contains("--atlas-vault-test"),
@@ -564,6 +614,8 @@ struct AtlasRoot: View {
             }
         case .assetCreate(let values):
             guard pairedCapability?.canEditAssets == true, AtlasAssetEditRecord.validCreate(values) else { throw AtlasQueueError.invalidEnvelope }
+        case .transactionImport(let batch):
+            guard pairedCapability?.canImportTransactions == true, batch.valid else { throw AtlasQueueError.invalidEnvelope }
         case .securityCreate(let values):
             guard pairedCapability?.canCreateSecurity == true, AtlasNewSecurity.valid(values),
                   let ticker = values["ticker"]?.text,

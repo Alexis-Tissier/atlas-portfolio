@@ -1,0 +1,31 @@
+name: Atlas iOS paired interface simulator smoke
+on:
+  push:
+    branches: [atlas-ios-paired-ui-test-draft]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify typed mutations and receipts using synthetic records
+        run: |
+          swiftc apps/ios/Sources/AtlasWriteIntent.swift apps/ios/Sources/AtlasWriteEnvelope.swift apps/ios/Sources/AtlasPendingQueue.swift apps/ios/Sources/AtlasMobileWriteCapability.swift apps/ios/tests/write-queue/verify-budget-edit.swift -o "$RUNNER_TEMP/atlas-budget-test"
+          "$RUNNER_TEMP/atlas-budget-test"
+          swiftc apps/ios/Sources/AtlasWriteIntent.swift apps/ios/Sources/AtlasWriteEnvelope.swift apps/ios/Sources/AtlasMobileWriteCapability.swift apps/ios/tests/write-queue/verify-record-edit.swift -o "$RUNNER_TEMP/atlas-record-test"
+          "$RUNNER_TEMP/atlas-record-test"
+      - name: Compile device draft; no package or activation
+        working-directory: apps/ios
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+          xcodebuild -project AtlasMobile.xcodeproj -scheme AtlasMobile -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/atlas-budget-device" CODE_SIGNING_ALLOWED=NO 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=ATLAS_DRAFT_SYNC_UPLOADS' build > "$RUNNER_TEMP/budget-device.txt" 2>&1 || { tail -100 "$RUNNER_TEMP/budget-device.txt"; exit 1; }
+      - name: Exercise all paired entry points with local synthetic data
+        working-directory: apps/ios
+        run: |
+          DEVICE="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=[d for group in json.load(sys.stdin)["devices"].values() for d in group if d["name"].startswith("iPhone")]; print(next((d for d in devices if d["name"]=="iPhone 17"),devices[0])["udid"])')"
+          xcrun simctl boot "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcodebuild test -project AtlasMobile.xcodeproj -scheme AtlasMobile -destination "id=$DEVICE" -only-testing:AtlasMobileUITests/AtlasPairedFormsUITests -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/atlas-paired-ui" CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- > "$RUNNER_TEMP/paired-ui.txt" 2>&1 || { tail -120 "$RUNNER_TEMP/paired-ui.txt"; exit 1; }

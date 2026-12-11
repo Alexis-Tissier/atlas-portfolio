@@ -1,0 +1,47 @@
+name: Atlas iOS final integration draft
+on:
+  push:
+    branches: [atlas-ios-final-integration-draft]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install cryptography
+      - name: Verify allowed and denied scope, stable opt-in, inbox and queue
+        run: |
+          swiftc -D ATLAS_DRAFT_SYNC_UPLOADS apps/ios/Sources/AtlasSyncSource.swift apps/ios/Sources/AtlasCopyUpdate.swift apps/ios/Sources/AtlasWriteIntent.swift apps/ios/Sources/AtlasWriteEnvelope.swift apps/ios/Sources/AtlasPendingQueue.swift apps/ios/Sources/AtlasMobileWriteCapability.swift apps/ios/Sources/AtlasMobileInboxTransport.swift apps/ios/Sources/Snapshot.swift apps/ios/tests/write-queue/verify-integration.swift -o "$RUNNER_TEMP/paired-recovery"
+          "$RUNNER_TEMP/paired-recovery"
+      - name: Verify same-name encrypted replacement and timestamp monotonicity
+        run: |
+          python apps/ios/tests/test_export.py
+          python apps/ios/export_atlas.py --demo --output "$RUNNER_TEMP/Atlas-Demo.atlasenc"
+          python apps/ios/tests/test_export.py --encrypted-fixture "$RUNNER_TEMP/Atlas-V2.atlasenc"
+          swiftc -D ATLAS_DRAFT_SYNC_UPLOADS apps/ios/Sources/AtlasSyncSource.swift apps/ios/Sources/AtlasWriteIntent.swift apps/ios/Sources/AtlasWriteEnvelope.swift apps/ios/Sources/AtlasMobileWriteCapability.swift apps/ios/Sources/AtlasScope.swift apps/ios/Sources/AtlasCopyUpdate.swift apps/ios/Sources/AtlasChartMath.swift apps/ios/Sources/Snapshot.swift apps/ios/tests/main.swift -o "$RUNNER_TEMP/atlas-envelope"
+          "$RUNNER_TEMP/atlas-envelope" "$RUNNER_TEMP/Atlas-Demo.atlasenc" "$RUNNER_TEMP/Atlas-V2.atlasenc"
+      - name: Verify local CSV parser and protections
+        run: |
+          swiftc apps/ios/Sources/AtlasLocalCSV.swift apps/ios/tests/local-csv/VerifyCSV.swift -o "$RUNNER_TEMP/atlas-csv-check"
+          "$RUNNER_TEMP/atlas-csv-check"
+      - name: Compile physical device build with paired uploads enabled, no package
+        working-directory: apps/ios
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+          xcodebuild -project AtlasMobile.xcodeproj -scheme AtlasMobile -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/recovery-device" CODE_SIGNING_ALLOWED=NO 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=ATLAS_DRAFT_SYNC_UPLOADS' build > "$RUNNER_TEMP/recovery-device.txt" 2>&1 || { tail -100 "$RUNNER_TEMP/recovery-device.txt"; exit 1; }
+      - name: Exercise signed simulator with paired code, no upload or package
+        working-directory: apps/ios
+        run: |
+          cp "$RUNNER_TEMP/Atlas-V2.atlasenc" Sources/AtlasUITest.atlasenc
+          xcodegen generate
+          DEVICE="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; models=[x for k in sorted(d,reverse=True) for x in d[k] if x["name"].startswith("iPhone")]; pref=next((x for x in models if x["name"] in ("iPhone 17","iPhone 16")),models[0]); print(pref["udid"])')"
+          xcrun simctl boot "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcodebuild test -project AtlasMobile.xcodeproj -scheme AtlasMobile -destination "id=$DEVICE" -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/recovery-sim" CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG ATLAS_DRAFT_SYNC_UPLOADS' > "$RUNNER_TEMP/recovery-sim.txt" 2>&1 || { tail -125 "$RUNNER_TEMP/recovery-sim.txt"; exit 1; }
+          tail -30 "$RUNNER_TEMP/recovery-sim.txt"
