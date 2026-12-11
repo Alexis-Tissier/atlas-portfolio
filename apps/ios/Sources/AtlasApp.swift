@@ -1,4 +1,3 @@
-import BackgroundTasks
 import CryptoKit
 import SwiftUI
 import UniformTypeIdentifiers
@@ -6,10 +5,6 @@ import UniformTypeIdentifiers
 @main struct AtlasMobileApp: App {
     var body: some Scene {
         WindowGroup { AtlasRoot().tint(AtlasTheme.brand) }
-            .backgroundTask(.appRefresh(AtlasFileSync.identifier)) {
-                _ = await AtlasFileSync.shared.check()
-                await AtlasFileSync.shared.scheduleIfPossible()
-            }
     }
 }
 
@@ -223,6 +218,7 @@ struct AtlasRoot: View {
     @State private var followSource: AtlasSyncSource?
     @State private var importedSource: AtlasSyncSource?
     @State private var refreshing = false
+    @State private var syncGate = AtlasForegroundSyncGate()
     @State private var lastSourceReadDate: Date?
     @State private var syncNote = ""
     // An unlocked session may use its phrase in memory; iOS Keychain is the only persistent location.
@@ -414,13 +410,7 @@ struct AtlasRoot: View {
             #if DEBUG && targetEnvironment(simulator)
             if localJournalTest || ProcessInfo.processInfo.arguments.contains("--atlas-paired-forms-test") { return }
             #endif
-            guard phase == .active else { return }
-            followSource = await AtlasFileSync.shared.source()
-            await AtlasFileSync.shared.scheduleIfPossible()
-            await refreshWithDraftWrites(showUnchanged: false)
-            while !Task.isCancelled {
-                do { try await Task.sleep(nanoseconds: UInt64(AtlasFileSync.interval * 1_000_000_000)) }
-                catch { break }
+            await AtlasForegroundCadence.run(isActive: { phase == .active }) {
                 await refreshWithDraftWrites(showUnchanged: false)
             }
         }
@@ -580,7 +570,7 @@ struct AtlasRoot: View {
                 }
                 if !syncNote.isEmpty { Text(syncNote).font(.footnote).foregroundStyle(.secondary) }
             } header: { Text("Suivi du fichier") } footer: {
-                Text("Atlas vérifie à l’ouverture puis toutes les dix minutes quand il est à l’écran. En arrière-plan, iOS choisit quand l’autoriser. Pour suivre un fichier que le PC remplace, choisis son dossier iCloud et garde le même nom.")
+                Text("Atlas vérifie à l’ouverture, au retour dans l’app, puis toutes les minutes tant qu’elle est à l’écran. Pas de vérification en arrière-plan. Pour suivre un fichier que le PC remplace, choisis son dossier iCloud et garde le même nom.")
             }
             #if ATLAS_DRAFT_SYNC_UPLOADS
             draftWriteSettings
@@ -596,8 +586,7 @@ struct AtlasRoot: View {
                             try await AtlasFileSync.shared.follow(source)
                             followSource = source
                             lastSourceReadDate = nil
-                            await AtlasFileSync.shared.scheduleIfPossible()
-                            await syncNow(showUnchanged: false)
+                            await refreshWithDraftWrites(showUnchanged: false)
                         } catch { self.error = error.localizedDescription }
                     }
                     return
@@ -656,18 +645,21 @@ struct AtlasRoot: View {
                         try? await AtlasFileSync.shared.follow(chosenSource, accepted: data)
                         followSource = await AtlasFileSync.shared.source()
                     } else { try? await AtlasFileSync.shared.markHandled(data) }
-                    await AtlasFileSync.shared.scheduleIfPossible()
                 }
-                await syncNow(showUnchanged: false)
+                await refreshWithDraftWrites(showUnchanged: false)
             }
         } catch { self.error = error.localizedDescription; password = "" }
     }
 
     @MainActor private func refreshWithDraftWrites(showUnchanged: Bool) async {
-        await syncNow(showUnchanged: showUnchanged)
-        #if ATLAS_DRAFT_SYNC_UPLOADS
-        await flushDraftWrites()
-        #endif
+        await syncGate.run(isActive: { phase == .active }) {
+            refreshing = true
+            defer { refreshing = false }
+            await syncNow(showUnchanged: showUnchanged)
+            #if ATLAS_DRAFT_SYNC_UPLOADS
+            await flushDraftWrites()
+            #endif
+        }
     }
 
     #if ATLAS_DRAFT_SYNC_UPLOADS
@@ -791,11 +783,13 @@ struct AtlasRoot: View {
         // The form success means persisted on this iPhone, never received or applied on the PC.
         if writePair?.2==pair.2 && writeBinding==pair.2 {writePendingCount+=saved.count}
         Task {
-            for part in saved {
-                guard phase == .active, writeBinding == pair.2, writePair?.2 == pair.2 else { break }
-                try? await AtlasFileSync.shared.publishWriteIntent(part, expected: pair.0)
+            await syncGate.run(isActive: { phase == .active }) {
+                for part in saved {
+                    guard !Task.isCancelled, phase == .active, writeBinding == pair.2, writePair?.2 == pair.2 else { break }
+                    try? await AtlasFileSync.shared.publishWriteIntent(part, expected: pair.0)
+                }
+                await flushDraftWrites()
             }
-            await flushDraftWrites()
         }
     }
 
@@ -864,12 +858,10 @@ struct AtlasRoot: View {
     #endif
 
     @MainActor private func syncNow(showUnchanged: Bool) async {
-        guard !refreshing else { return }
-        refreshing = true
-        defer { refreshing = false }
+        guard !Task.isCancelled, phase == .active else { return }
         var outcome = await AtlasFileSync.shared.check()
         // First foreground reads can wake a provider whose file is still
-        // hydrating. Retry here instead of waiting a whole ten-minute cycle.
+        // hydrating. Retry here instead of waiting the next scheduled check.
         for delay in [UInt64(1_000_000_000), 2_500_000_000, 6_000_000_000] where outcome == .downloading {
             try? await Task.sleep(nanoseconds: delay)
             guard !Task.isCancelled, phase == .active else { return }
