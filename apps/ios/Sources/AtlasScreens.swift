@@ -164,6 +164,8 @@ struct AtlasHome: View {
     let snapshot: AtlasSnapshot, demo: Bool, hidden: Bool
     let onSync: () -> Void
     var onAddAccount: (() -> Void)? = nil
+    var onEditAccount: ((AtlasAccount) -> Void)? = nil
+    var editableAccountIDs: Set<String> = []
     @Environment(\.colorScheme) var scheme
     var fmt: AtlasFormat { .init(hidden: hidden) }
 
@@ -179,7 +181,13 @@ struct AtlasHome: View {
                         }
                     }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 146), spacing: 9)], spacing: 9) {
-                        ForEach(snapshot.accounts) { account in accountTile(account) }
+                        ForEach(snapshot.accounts) { account in
+                            if editableAccountIDs.contains(account.id), let onEditAccount {
+                                Button { onEditAccount(account) } label: { accountTile(account) }
+                                    .buttonStyle(.plain)
+                                    .accessibilityHint("Modifier ce compte")
+                            } else { accountTile(account) }
+                        }
                     }
                 }
                 VStack(alignment: .leading, spacing: 11) {
@@ -379,6 +387,8 @@ struct AtlasPositions: View {
 
 struct AtlasTrades: View {
     let snapshot: AtlasSnapshot, hidden: Bool
+    var editableTransactionIDs: Set<String> = []
+    var onEditTransaction: ((AtlasTrade) -> Void)? = nil
     @State private var account = ""
     @State private var kind = ""
     @State private var search = ""
@@ -459,7 +469,14 @@ struct AtlasTrades: View {
             if let price = t.price { LabeledContent("Prix unitaire enregistré", value: fmt.number(price)) }
             LabeledContent("Montant", value: fmt.money(t.amount))
             LabeledContent("Frais", value: fmt.money(t.fees))
-        }.atlasList().navigationTitle(t.kind)
+        }.atlasList().navigationTitle(t.kind).toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if editableTransactionIDs.contains(t.id), let onEditTransaction {
+                    Button { onEditTransaction(t) } label: { Image(systemName: "pencil") }
+                        .accessibilityLabel("Modifier la transaction").accessibilityIdentifier("atlasEditTransaction")
+                }
+            }
+        }
     }
 
 }
