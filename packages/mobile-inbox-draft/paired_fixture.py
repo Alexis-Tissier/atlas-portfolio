@@ -28,7 +28,12 @@ def setup(root: Path):
         raw = json.loads(conn.execute("SELECT payload FROM budget_state WHERE id=1").fetchone()[0])
         budget = {"version":1,"operations":[],"rules":[],"merchants":[],"categories":["Courses"],"imports":[]}
         budget.update(raw)
-        conn.execute("UPDATE budget_state SET payload=? WHERE id=1",(json.dumps(budget),))
+        conn.execute("DROP TABLE budget_state")
+        conn.execute("""CREATE TABLE budget_state (
+            id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )""")
+        conn.execute("INSERT INTO budget_state(id,payload) VALUES(1,?)",(json.dumps(budget),))
         conn.commit()
     finally:
         conn.close()
