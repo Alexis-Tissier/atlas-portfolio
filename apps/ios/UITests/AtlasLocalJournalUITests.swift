@@ -6,7 +6,7 @@ final class AtlasLocalJournalUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--atlas-local-journal-test", "--atlas-local-journal-reset"]
         app.launch()
-        app.tabBars.buttons["Transactions"].tap()
+        app.atlasTab("transactions","Transactions").tap()
         app.buttons["atlasAddTransactionOrSecurity"].tap()
         app.buttons["Nouvelle transaction"].firstMatch.tap()
         let picker = app.descendants(matching: .any)["atlasWritePicker-Titre"].firstMatch
@@ -33,11 +33,11 @@ final class AtlasLocalJournalUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["--atlas-local-journal-test"]
         app.launch()
-        app.tabBars.buttons["Transactions"].tap()
+        app.atlasTab("transactions","Transactions").tap()
         _ = assertLocalPurchase()
-        app.tabBars.buttons["Accueil"].tap()
+        app.atlasTab("home","Accueil").tap()
         app.buttons["atlasPrivacy"].tap()
-        app.tabBars.buttons["Transactions"].tap()
+        app.atlasTab("transactions","Transactions").tap()
         let masked = assertLocalPurchase()
         XCTAssertFalse(masked.label.contains("93"))
     }
