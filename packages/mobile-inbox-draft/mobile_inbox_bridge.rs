@@ -1,3 +1,6 @@
+#[path="ledger_edits.rs"]
+mod ledger_edits;
+
 // Compiled in tests only while the real file reader and mobile forms are being wired.
 use crate::{
     apply_stored_transaction_effect, ensure_unique_account_name, insert_stored_transaction,
@@ -99,8 +102,11 @@ pub fn apply(c: &Transaction<'_>, packet: &Envelope) -> Result<Receipt, String> 
             Ok(applied(id))
         }
         Mutation::PatchRecord(p) if matches!(p.collection, Collection::Budget) => patch_budget(c, p),
+        Mutation::PatchRecord(p) if matches!(p.collection, Collection::Accounts) => ledger_edits::patch_account(c,p),
         Mutation::PatchRecord(p) => patch(c,p),
+        Mutation::ReplaceRecord(p) => ledger_edits::replace_transaction(c,p),
         Mutation::DeleteRecord(d) if matches!(d.collection, Collection::Budget) => delete_budget(c, d),
+        Mutation::DeleteRecord(d) if matches!(d.collection, Collection::Transactions) => ledger_edits::delete_transaction(c,d),
         Mutation::DeleteRecord(_) => Ok(rejected("unsupported_delete")),
     }
 }

@@ -40,6 +40,7 @@ pub enum Mutation {
     CreateBudgetOperation(Value),
     PatchRecord(Patch),
     DeleteRecord(DeleteRecord),
+    ReplaceRecord(ReplaceRecord),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -57,6 +58,15 @@ pub struct DeleteRecord {
     pub collection: Collection,
     pub id: String,
     pub expected: Map<String, Value>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ReplaceRecord {
+    pub collection: Collection,
+    pub id: String,
+    pub expected: Map<String, Value>,
+    pub values: Map<String, Value>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]

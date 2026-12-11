@@ -104,6 +104,30 @@ def _budget_edit_records(conn):
     return out
 
 
+def _portfolio_edit_records(conn):
+    # Field names are the same in these authenticated records and operation JSON.
+    accounts = {
+        row[0]: {"fields": {"name":row[1],"accountType":row[2],"currency":row[3],"included":bool(row[4])}}
+        for row in conn.execute("SELECT id,name,type,currency,include_in_net_worth FROM accounts ORDER BY id")
+        if row[3]=="EUR"
+    }
+    tx = {}
+    supported = {"buy","sell","deposit","withdrawal","transfer","dividend","fee"}
+    keys = ("date","type","accountId","fromAccountId","toAccountId","securityId",
+            "quantity","price","amount","fees","note")
+    for row in conn.execute("""SELECT id,date,type,account_id,from_account_id,to_account_id,security_id,
+                               quantity,price,amount,fees,note FROM transactions ORDER BY id"""):
+        if row[2] not in supported:
+            continue
+        key = row[0]
+        finance = not key.startswith("tx-budget-")
+        tx[key] = {"fields":dict(zip(keys,row[1:])),"canEditFinancial":finance,"canDelete":finance}
+    catalogue = [{"id":x[0],"name":x[1],"ticker":x[2]} for x in conn.execute(
+        "SELECT id,name,ticker FROM securities ORDER BY name,id"
+    )]
+    return {"accountEditRecords":accounts,"transactionEditRecords":tx,"securityCatalogue":catalogue}
+
+
 def advertise(conn: sqlite3.Connection, extras: dict):
     """Attach the opt-in dataset and recent receipts from one consistent SQLite snapshot."""
     import json
@@ -121,3 +145,8 @@ def advertise(conn: sqlite3.Connection, extras: dict):
     extras["mobileSync"] = {"datasetId": row[0], "protocolVersion": 1, "receipts": receipts,
                             "features": ["budget_edit_v1"],
                             "budgetEditRecords": _budget_edit_records(conn)}
+    # Older fixture-only snapshots may omit ledger tables and remain budget-only.
+    tables = set(x[0] for x in conn.execute("SELECT name FROM sqlite_master WHERE type='table'"))
+    if {"accounts","transactions","securities"} <= tables:
+        extras["mobileSync"].update(_portfolio_edit_records(conn))
+        extras["mobileSync"]["features"] += ["account_edit_v1","transaction_edit_v1"]

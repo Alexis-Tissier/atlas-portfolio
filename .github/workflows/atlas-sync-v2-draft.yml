@@ -1,7 +1,7 @@
-name: Atlas draft budget edits
+name: Atlas final Windows draft
 on:
   push:
-    branches: [atlas-budget-edits-win-draft]
+    branches: [atlas-final-windows-draft]
 permissions:
   contents: read
 jobs:
