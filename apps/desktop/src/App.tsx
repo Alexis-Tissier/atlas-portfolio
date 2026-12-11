@@ -1,3 +1,4 @@
+import PortfolioSimulatorPage from "./PortfolioSimulatorPage";
 import MobileSyncCard from "./MobileSyncCard";
 import { Fragment, FormEvent, memo, useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
@@ -1067,11 +1068,7 @@ function App() {
 
           {(visitedPages.has("Prévisionnel") || currentPage === "Prévisionnel") ? (
             <div className="cached-page" hidden={currentPage !== "Prévisionnel"}>
-              <MemoForecastPage
-                isPrivacyMode={isPrivacyMode}
-                settings={portfolioSettings}
-                summary={summary}
-              />
+              <PortfolioSimulatorPage isPrivacyMode={isPrivacyMode} active={currentPage === "Prévisionnel"} />
             </div>
           ) : null}
 
@@ -1127,7 +1124,6 @@ const MemoTransactionsPage = memo(TransactionsPage);
 const MemoAllocationPage = memo(AllocationPage);
 const MemoPerformancePage = memo(PerformancePage);
 const MemoRecommendationsPage = memo(RecommendationsPage);
-const MemoForecastPage = memo(ForecastPage);
 const MemoPortfolioAuditPage = memo(PortfolioAuditPage);
 const MemoImportExportPage = memo(ImportExportPage);
 const MemoSettingsPage = memo(SettingsPage);
@@ -2740,7 +2736,7 @@ function formatAllocationTargetNote(rows: AllocationDisplayRow[]) {
 }
 
 
-function ForecastPage({
+export function ForecastPage({
   isPrivacyMode,
   settings,
   summary,

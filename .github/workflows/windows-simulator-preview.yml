@@ -1,0 +1,53 @@
+name: Atlas Windows patrimonial simulator preview
+on:
+  push:
+    branches: [atlas-win-simulator-0124]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+      - run: npm ci
+      - run: npm run check
+      - run: node --experimental-strip-types --test tests/*.test.mjs
+      - run: npm run build
+      - name: Validate the real desktop page with anonymous Tauri fixture
+        shell: pwsh
+        run: |
+          $prefix = Join-Path $env:RUNNER_TEMP 'atlas-preview-browser'
+          npm install --prefix $prefix --no-package-lock --no-audit --no-fund --save-exact playwright@1.58.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node (Join-Path $prefix 'node_modules/playwright/cli.js') install chromium
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:ATLAS_PLAYWRIGHT_ROOT = $prefix
+          node scripts/verify-simulator-desktop.mjs
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --lib signature_history_tests
+      - name: Build unsigned NSIS installer
+        run: npm run tauri -- build --bundles nsis
+      - name: Verify the generated installer
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem 'src-tauri/target/release/bundle/nsis/*0.1.24*x64*setup.exe')
+          if ($files.Count -ne 1 -or $files[0].Length -lt 1000000) { throw 'Expected one Windows x64 Atlas 0.1.24 installer' }
+          Get-FileHash $files[0].FullName -Algorithm SHA256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Atlas-Windows-0.1.24-NSIS-test
+          path: apps/desktop/src-tauri/target/release/bundle/nsis/*0.1.24*x64*setup.exe
+          if-no-files-found: error
+          retention-days: 7
