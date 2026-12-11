@@ -404,6 +404,8 @@ struct AtlasTrades: View {
     let snapshot: AtlasSnapshot, hidden: Bool
     var editableTransactionIDs: Set<String> = []
     var onEditTransaction: ((AtlasTrade) -> Void)? = nil
+    var localJournal = AtlasPendingQueue.TransactionPage()
+    var localSecurities: [AtlasMobileSecurity] = []
     @State private var account = ""
     @State private var kind = ""
     @State private var search = ""
@@ -414,6 +416,24 @@ struct AtlasTrades: View {
             (kind.isEmpty || $0.type == kind) &&
             (search.isEmpty || ($0.name ?? $0.kind).localizedCaseInsensitiveContains(search) || ($0.ticker ?? "").localizedCaseInsensitiveContains(search))
         }
+    }
+    private func localTitle(_ row: AtlasLocalTransaction) -> String {
+        row.security.flatMap { id in localSecurities.first { $0.id == id }?.name } ?? row.kind
+    }
+    private var localRows: [AtlasLocalTransaction] {
+        localJournal.rows.filter { row in
+            (account.isEmpty || row.scope.contains(account)) &&
+            (kind.isEmpty || row.type == kind) &&
+            (search.isEmpty || localTitle(row).localizedCaseInsensitiveContains(search) ||
+             row.kind.localizedCaseInsensitiveContains(search) ||
+             localSecurities.first { $0.id == row.security }?.ticker.localizedCaseInsensitiveContains(search) == true)
+        }
+    }
+    private var availableKinds: [String] {
+        Set((snapshot.extras?.trades ?? []).map(\.type) + localJournal.rows.map(\.type)).sorted()
+    }
+    private func kindLabel(_ key: String) -> String {
+        snapshot.extras?.trades.first { $0.type == key }?.kind ?? AtlasLocalTransaction.kinds[key] ?? key
     }
     var body: some View {
         List {
@@ -431,17 +451,28 @@ struct AtlasTrades: View {
                     Menu {
                         Picker("Type", selection: $kind) {
                             Text("Tous les types").tag("")
-                            ForEach(Array(Dictionary(grouping: snapshot.extras?.trades ?? [], by: \.type).keys).sorted(), id: \.self) { k in
-                                Text(snapshot.extras?.trades.first { $0.type == k }?.kind ?? k).tag(k)
+                            ForEach(availableKinds, id: \.self) { k in
+                                Text(kindLabel(k)).tag(k)
                             }
                         }
                     } label: {
-                        AtlasFilterLabel(title: snapshot.extras?.trades.first { $0.type == kind }?.kind ?? "Type", icon: "line.3.horizontal.decrease", selected: !kind.isEmpty)
+                        AtlasFilterLabel(title: kind.isEmpty ? "Type" : kindLabel(kind), icon: "line.3.horizontal.decrease", selected: !kind.isEmpty)
                     }.accessibilityIdentifier("atlasTradesKind")
                     Spacer(minLength: 0)
                 }.listRowBackground(Color.clear).listRowInsets(.init()).listRowSeparator(.hidden)
 
-                if rows.isEmpty { Text("Aucune transaction trouvée").foregroundStyle(.secondary) }
+                if !localRows.isEmpty || localJournal.limited {
+                    Section {
+                        ForEach(localRows) { row in localRow(row) }
+                    } header: {
+                        Text("Saisies sur cet iPhone").accessibilityIdentifier("atlasLocalTransactions")
+                    } footer: {
+                        Text(localJournal.limited
+                             ? "Aperçu limité aux saisies récentes de la file. Les anciennes restent conservées. Les saisies ci-dessus ne sont pas incluses dans les calculs."
+                             : "Ces saisies ne sont pas incluses dans les calculs avant validation sur le PC.")
+                    }
+                }
+                if rows.isEmpty && localRows.isEmpty { Text("Aucune transaction trouvée").foregroundStyle(.secondary) }
                 let days = Dictionary(grouping: rows, by: { String($0.date.prefix(10)) })
                 ForEach(days.keys.sorted(by: >), id: \.self) { day in
                     Section {
@@ -459,6 +490,24 @@ struct AtlasTrades: View {
                 }
             } else { Text("Refais ton export Atlas Windows pour charger le journal.").foregroundStyle(.secondary) }
         }.atlasList().navigationTitle("").navigationBarTitleDisplayMode(.inline).searchable(text: $search, prompt: "Rechercher une transaction")
+    }
+
+    private func localRow(_ row: AtlasLocalTransaction) -> some View {
+        let accounts = row.scope.compactMap { id in snapshot.accounts.first { $0.id == id }?.name }
+        let date = AtlasChartMath.date(row.date).map { AtlasChartMath.label($0, wide: true) } ?? row.date
+        return HStack(spacing: 10) {
+            AtlasGlyph(icon: row.status == .pending ? "clock" : "exclamationmark.circle",
+                       tint: row.status == .pending ? AtlasTheme.brand : .orange, size: 31)
+            VStack(alignment: .leading, spacing: 4) {
+                ValueRow(title: localTitle(row), value: fmt.money(row.amount),
+                         detail: ([row.kind, date] + accounts).joined(separator: " · "))
+                Text(row.statusLabel).font(.caption.weight(.semibold))
+                  .foregroundStyle(row.status == .pending ? Color.secondary : Color.orange)
+            }
+        }
+        .padding(.vertical, 3)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("atlasLocalTransaction")
     }
 
     private func transactionRow(_ t: AtlasTrade) -> some View {
