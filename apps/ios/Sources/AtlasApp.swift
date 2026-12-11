@@ -30,8 +30,7 @@ struct AtlasRoot: View {
         guard !demo && vaultReady && sessionPhrase.unicodeScalars.count >= 16,
               let source = followSource, source.folder,
               let capability = snapshot.extras?.mobileSync, capability.valid else { return nil }
-        let digest = SHA256.hash(data: source.bookmark + Data(source.filename.utf8))
-        return (source, capability, capability.datasetId + ":" + digest.map { String(format: "%02x", $0) }.joined())
+        return (source, capability, capability.datasetId + ":" + source.bindingDigest)
     }
     #endif
     private var writeHandler: ((AtlasWriteIntent) async throws -> Void)? {
@@ -456,14 +455,15 @@ struct AtlasRoot: View {
         refreshing = true
         defer { refreshing = false }
         var outcome = await AtlasFileSync.shared.check()
-        if showUnchanged {
-            for delay in [UInt64(1_000_000_000), 2_500_000_000] where outcome == .downloading {
-                try? await Task.sleep(nanoseconds: delay)
-                guard !Task.isCancelled, phase == .active else { return }
-                outcome = await AtlasFileSync.shared.check()
-            }
+        // First foreground reads can wake a provider whose file is still
+        // hydrating. Retry here instead of waiting a whole ten-minute cycle.
+        for delay in [UInt64(1_000_000_000), 2_500_000_000, 6_000_000_000] where outcome == .downloading {
+            try? await Task.sleep(nanoseconds: delay)
+            guard !Task.isCancelled, phase == .active else { return }
+            outcome = await AtlasFileSync.shared.check()
         }
         guard !Task.isCancelled, phase == .active else { return }
+        followSource = await AtlasFileSync.shared.source()
         lastSourceReadDate = await AtlasFileSync.shared.lastReadDate()
         let candidate = await AtlasFileSync.shared.loadCandidate()
         guard !Task.isCancelled, phase == .active else { return }

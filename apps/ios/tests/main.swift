@@ -57,3 +57,66 @@ let budgetJanuary = ISO8601DateFormatter().date(from: "2027-01-03T11:00:00Z")!
 let budgetDecember = ISO8601DateFormatter().date(from: "2026-12-10T11:00:00Z")!
 precondition(AtlasBudgetMonth.previous(from: budgetJanuary) == "2026-12")
 precondition(AtlasBudgetMonth.previous(from: budgetDecember) == "2026-11")
+
+
+// Simulate provider resolution/access on a throwaway folder, including PC's
+// atomic replacement of a child while the app was inactive. The sandbox
+// decision is injected; this fixture never widens real iCloud access.
+let followed = FileManager.default.temporaryDirectory.appendingPathComponent("atlas-follow-" + UUID().uuidString, isDirectory: true)
+try FileManager.default.createDirectory(at: followed, withIntermediateDirectories: false)
+defer { try? FileManager.default.removeItem(at: followed) }
+let name = "Atlas-Perso.atlasenc"
+var fresh: AtlasSyncSource?
+let original = AtlasSyncSource(bookmark: Data([1]), filename: name, folder: true)
+let legacy = try JSONSerialization.data(withJSONObject: ["bookmark": "AQ==", "filename": name, "folder": true])
+let decodedLegacy = try JSONDecoder().decode(AtlasSyncSource.self, from: legacy)
+precondition(decodedLegacy == original)
+let child = try original.envelopeURL(in: followed)
+try bytes.write(to: child, options: [.atomic])
+var finishedScope = 0
+let firstBytes = try original.withAuthorizedRoot(
+    resolve: { precondition($0 == Data([1])); return (followed, true) },
+    start: { $0 == followed }, stop: { _ in finishedScope += 1 },
+    reissue: { precondition($0 == followed); return Data([2]) },
+    persist: { fresh = $0 },
+    read: { try Data(contentsOf: original.envelopeURL(in: $0)) }
+)
+precondition(firstBytes == bytes && finishedScope == 1)
+let rebound = fresh!
+precondition(rebound.bookmark == Data([2]) && rebound.bindingDigest == original.bindingDigest)
+let reopened = try JSONDecoder().decode(AtlasSyncSource.self, from: JSONEncoder().encode(rebound))
+precondition(reopened == rebound && reopened.folder && reopened.filename == original.filename)
+let independentSelection = AtlasSyncSource(bookmark: rebound.bookmark, filename: name, folder: true)
+precondition(independentSelection.bindingDigest != original.bindingDigest)
+let replacedBytes = CommandLine.arguments.count > 2
+    ? try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2])) : changed
+try replacedBytes.write(to: child, options: [.atomic])
+let afterResume = try reopened.withAuthorizedRoot(
+    resolve: { precondition($0 == Data([2])); return (followed, false) },
+    start: { _ in true }, stop: { _ in finishedScope += 1 },
+    persist: { _ in fatalError("Fresh bookmark did not need reissuing") },
+    read: { try Data(contentsOf: reopened.envelopeURL(in: $0)) }
+)
+precondition(afterResume == replacedBytes && finishedScope == 2)
+if CommandLine.arguments.count > 2 {
+    let reopenedSnapshot = try AtlasCrypto.decode(afterResume, password: "atlas-test-fixture")
+    precondition(reopenedSnapshot.version == 2)
+}
+
+do {
+    let _: Data = try reopened.withAuthorizedRoot(resolve: { _ in (followed, true) },
+        start: { _ in false }, stop: { _ in fatalError("Stopped denied scope") }, reissue: { _ in fatalError("Renewed denied scope") },
+        persist: { _ in fatalError("Saved denied scope") }, read: { _ in fatalError("Read without permission") })
+    fatalError("Denied scope was accepted")
+} catch AtlasSyncError.access {}
+let singleFile = AtlasSyncSource(bookmark: Data([1]), filename: name, folder: false)
+do {
+    let _: Data = try singleFile.withAuthorizedRoot(resolve: { _ in (child, true) },
+        start: { _ in true }, stop: { _ in finishedScope += 1 }, reissue: { _ in fatalError("Renewed detached file as directory") },
+        persist: { _ in fatalError("Replaced detached file authority") }, read: { _ in fatalError("Read detached file") })
+    fatalError("Stale standalone bookmark was accepted")
+} catch AtlasSyncError.access {}
+precondition(finishedScope == 3)
+precondition(!AtlasCopyUpdate.acceptable(later, after: later))
+precondition(!AtlasCopyUpdate.acceptable(regressed, after: later))
+print("Folder-follow recovery and atomic replacement checks passed")

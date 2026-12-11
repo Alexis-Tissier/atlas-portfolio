@@ -1,7 +1,7 @@
 name: Atlas iOS native app verification
 on:
   push:
-    branches: [atlas-ios-native, atlas-ios-file-sync, atlas-ios-visual-007]
+    branches: [atlas-ios-native, atlas-ios-file-sync, atlas-ios-visual-007, atlas-ios-sync-recovery-draft]
     paths: ['apps/ios/**', '.github/workflows/ios-native-parity.yml']
 permissions:
   contents: read
@@ -24,7 +24,7 @@ jobs:
           python apps/ios/tests/test_export.py
           python apps/ios/export_atlas.py --demo --output "$RUNNER_TEMP/Atlas-Demo.atlasenc"
           python apps/ios/tests/test_export.py --encrypted-fixture "$RUNNER_TEMP/Atlas-V2.atlasenc"
-          swiftc apps/ios/Sources/AtlasWriteIntent.swift apps/ios/Sources/AtlasWriteEnvelope.swift apps/ios/Sources/AtlasMobileWriteCapability.swift apps/ios/Sources/AtlasScope.swift apps/ios/Sources/AtlasCopyUpdate.swift apps/ios/Sources/AtlasChartMath.swift apps/ios/Sources/Snapshot.swift apps/ios/tests/main.swift -o "$RUNNER_TEMP/test-crypto"
+          swiftc apps/ios/Sources/AtlasSyncSource.swift apps/ios/Sources/AtlasWriteIntent.swift apps/ios/Sources/AtlasWriteEnvelope.swift apps/ios/Sources/AtlasMobileWriteCapability.swift apps/ios/Sources/AtlasScope.swift apps/ios/Sources/AtlasCopyUpdate.swift apps/ios/Sources/AtlasChartMath.swift apps/ios/Sources/Snapshot.swift apps/ios/tests/main.swift -o "$RUNNER_TEMP/test-crypto"
           "$RUNNER_TEMP/test-crypto" "$RUNNER_TEMP/Atlas-Demo.atlasenc" "$RUNNER_TEMP/Atlas-V2.atlasenc"
       - name: Compile simulator and device builds
         working-directory: apps/ios
@@ -35,7 +35,7 @@ jobs:
           xcodebuild -project AtlasMobile.xcodeproj -scheme AtlasMobile -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/atlas-device" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/atlas-preview/device.txt" 2>&1 || { tail -120 "$RUNNER_TEMP/atlas-preview/device.txt"; exit 1; }
           mkdir -p "$RUNNER_TEMP/payload/Payload"
           cp -R "$RUNNER_TEMP/atlas-device/Build/Products/Release-iphoneos/AtlasMobile.app" "$RUNNER_TEMP/payload/Payload/"
-          (cd "$RUNNER_TEMP/payload"; zip -qr "$RUNNER_TEMP/ios-package/Atlas-iOS-0.0.7.ipa" Payload)
+          (cd "$RUNNER_TEMP/payload"; zip -qr "$RUNNER_TEMP/ios-package/Atlas-iOS-sync-recovery-draft.ipa" Payload)
           cp export_atlas.py mobile_export.py "$RUNNER_TEMP/ios-package"
       - name: Verify native navigation and visual smoke
         working-directory: apps/ios
@@ -62,6 +62,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: Atlas-iOS-0.0.7-test
+          name: Atlas-iOS-sync-recovery-test
           path: ${{ runner.temp }}/ios-package
           retention-days: 14
