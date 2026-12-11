@@ -200,6 +200,33 @@ struct AtlasAssetEditRecord: Codable, Equatable {
     }
 }
 
+struct AtlasBudgetSettingsRecord: Codable, Equatable {
+    struct Rule: Codable, Equatable {
+        var keyword: String
+        var category: String
+        var nature: String
+        var wire: AtlasRecordValue { .object(["keyword":.text(keyword), "category":.text(category), "nature":.text(nature)]) }
+    }
+    struct Merchant: Codable, Equatable {
+        var key: String
+        var category: String
+        var nature: String
+        var confidence: String
+        var wire: AtlasRecordValue { .object(["key":.text(key), "category":.text(category), "nature":.text(nature), "confidence":.text(confidence)]) }
+    }
+    struct Fields: Codable, Equatable {
+        var rules: [Rule]
+        var merchants: [Merchant]
+        var categories: [String]
+        var wire: [String: AtlasRecordValue] {
+            ["rules": .list(rules.map(\.wire)), "merchants": .list(merchants.map(\.wire)), "categories": .list(categories.map(AtlasRecordValue.text))]
+        }
+    }
+
+    let id: String
+    let fields: Fields
+    var valid: Bool { id == "budget-settings-v1" && fields.rules.count <= 1000 && fields.merchants.count <= 1000 && fields.categories.count <= 250 }
+}
 struct AtlasMobileSecurity: Codable, Equatable, Identifiable {
     let id: String
     let name: String
