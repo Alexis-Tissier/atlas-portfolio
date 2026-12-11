@@ -31,6 +31,7 @@ struct AtlasWriteButton: View {
 struct AtlasWriteSheet: View {
     let kind: AtlasWriteSheetKind
     let snapshot: AtlasSnapshot
+    var catalogue: [AtlasMobileSecurity] = []
     // Atomically queue or reject the typed intent; no direct persistence from views.
     let submit: (AtlasWriteIntent) async throws -> Void
     @Environment(\.dismiss) private var dismiss
@@ -94,6 +95,9 @@ struct AtlasWriteSheet: View {
             if let id = t.security, let name = t.name, options[id] == nil, !id.isEmpty {
                 options[id] = t.ticker.map { name + " · " + $0 } ?? name
             }
+        }
+        for entry in catalogue where !entry.id.isEmpty && !entry.name.isEmpty {
+            options[entry.id] = entry.name + (entry.ticker.isEmpty ? "" : " · " + entry.ticker)
         }
         return options.map { Option($0.key, $0.value) }.sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
     }
