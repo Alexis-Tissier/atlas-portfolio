@@ -70,8 +70,44 @@ fn proposed(c:&Transaction<'_>,p:&ReplaceRecord)->Option<StoredTransaction>{
     Some(t)
 }
 
-type Pair=(String,String);
-fn pair(t:&StoredTransaction)->Option<Pair>{
+pub(super) type Pair=(String,String);
+
+pub(super) fn initial_trade_positions(c:&Transaction<'_>,pairs:&[Pair])->Result<Option<Vec<f64>>,String>{
+    let mut keep_quotes=Vec::new();
+    for p in pairs{
+        let Ok(rebuilt)=replay(c,p) else {return Ok(None);};
+        let stored:Option<(f64,f64,f64)>=c.query_row("SELECT quantity,average_price,current_price FROM positions WHERE account_id=?1 AND security_id=?2",
+            params![p.0,p.1],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional().map_err(sql)?;
+        let actual=stored.unwrap_or((0.0,0.0,0.0));
+        if (rebuilt.qty-actual.0).abs()>1e-6 || (rebuilt.qty>EPS && (rebuilt.average()-actual.1).abs()>0.015){
+            return Ok(None);
+        }
+        keep_quotes.push(actual.2);
+    }
+    Ok(Some(keep_quotes))
+}
+
+pub(super) fn rebuild_trade_positions(c:&Transaction<'_>,pairs:&[Pair],keep_quotes:&[f64])->Result<bool,String>{
+    for (p,quote) in pairs.iter().zip(keep_quotes.iter().copied()){
+        let Ok(value)=replay(c,p) else {return Ok(false);};
+        if value.qty<=EPS{
+            c.execute("DELETE FROM positions WHERE account_id=?1 AND security_id=?2",params![p.0,p.1]).map_err(sql)?;
+        }else{
+            let last_quote=if quote>0.0{quote}else{crate::latest_price_for_security(c,&p.1,value.average())?};
+            let affected=c.execute("UPDATE positions SET quantity=?1,average_price=?2,current_price=?3,
+                    updated_at=CURRENT_TIMESTAMP WHERE account_id=?4 AND security_id=?5",
+                    params![value.qty,value.average(),last_quote,p.0,p.1]).map_err(sql)?;
+            if affected==0{
+                c.execute("INSERT INTO positions(id,account_id,security_id,quantity,average_price,current_price)
+                   VALUES (?1,?2,?3,?4,?5,?6)",
+                   params![format!("pos-{}-{}",p.0,p.1),p.0,p.1,value.qty,value.average(),last_quote]).map_err(sql)?;
+            } else if affected!=1 { return Ok(false); }
+        }
+    }
+    Ok(true)
+}
+
+pub(super) fn pair(t:&StoredTransaction)->Option<Pair>{
     if is_trade(&t.transaction_type) {Some((t.account_id.clone()?,t.security_id.clone()?))}else{None}
 }
 
@@ -105,7 +141,7 @@ fn replay(c:&Transaction<'_>,p:&Pair)->Result<OpenPosition,String>{
     }
     Ok(value)
 }
-fn cash_effect(c:&Transaction<'_>,t:&StoredTransaction,sign:f64)->Result<(),String>{
+pub(super) fn cash_effect(c:&Transaction<'_>,t:&StoredTransaction,sign:f64)->Result<(),String>{
     match t.transaction_type.as_str(){
         "buy"|"sell"=>{
             let account=t.account_id.as_deref().ok_or("missing_account")?;
@@ -130,17 +166,7 @@ fn apply_change(c:&Transaction<'_>,old:&StoredTransaction,next:Option<&StoredTra
     if is_trade(&old.transaction_type) && pair(old).is_none(){return Ok(rejected("position_requires_reconciliation"));}
     let mut pairs=pair(old).into_iter().chain(next.and_then(pair)).collect::<Vec<_>>();
     pairs.sort();pairs.dedup();
-    let mut keep_quotes=Vec::new();
-    for p in &pairs{
-        let Ok(rebuilt)=replay(c,p) else {return Ok(rejected("position_requires_reconciliation"));};
-        let stored:Option<(f64,f64,f64)>=c.query_row("SELECT quantity,average_price,current_price FROM positions WHERE account_id=?1 AND security_id=?2",
-            params![p.0,p.1],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional().map_err(sql)?;
-        let actual=stored.unwrap_or((0.0,0.0,0.0));
-        if (rebuilt.qty-actual.0).abs()>1e-6 || (rebuilt.qty>EPS && (rebuilt.average()-actual.1).abs()>0.015){
-            return Ok(rejected("position_requires_reconciliation"));
-        }
-        keep_quotes.push(actual.2);
-    }
+    let Some(keep_quotes)=initial_trade_positions(c,&pairs)? else{return Ok(rejected("position_requires_reconciliation"));};
     // The inbox wraps this whole operation in a savepoint. Rejections revert both
     // transactions and balances before they become a durable receipt.
     if cash_effect(c,old,-1.0).is_err(){return Ok(rejected("transaction_not_applicable"));}
@@ -153,22 +179,7 @@ fn apply_change(c:&Transaction<'_>,old:&StoredTransaction,next:Option<&StoredTra
     }else{
         c.execute("DELETE FROM transactions WHERE id=?1",[&old.id]).map_err(sql)?;
     }
-    for (p,quote) in pairs.iter().zip(keep_quotes){
-        let Ok(value)=replay(c,p) else {return Ok(rejected("trade_sequence_not_applicable"));};
-        if value.qty<=EPS{
-            c.execute("DELETE FROM positions WHERE account_id=?1 AND security_id=?2",params![p.0,p.1]).map_err(sql)?;
-        }else{
-            let last_quote=if quote>0.0{quote}else{crate::latest_price_for_security(c,&p.1,value.average())?};
-            let affected=c.execute("UPDATE positions SET quantity=?1,average_price=?2,current_price=?3,
-                    updated_at=CURRENT_TIMESTAMP WHERE account_id=?4 AND security_id=?5",
-                    params![value.qty,value.average(),last_quote,p.0,p.1]).map_err(sql)?;
-            if affected==0{
-                c.execute("INSERT INTO positions(id,account_id,security_id,quantity,average_price,current_price)
-                   VALUES (?1,?2,?3,?4,?5,?6)",
-                   params![format!("pos-{}-{}",p.0,p.1),p.0,p.1,value.qty,value.average(),last_quote]).map_err(sql)?;
-            } else if affected!=1 { return Ok(rejected("position_requires_reconciliation")); }
-        }
-    }
+    if !rebuild_trade_positions(c,&pairs,&keep_quotes)?{return Ok(rejected("trade_sequence_not_applicable"));}
     Ok(applied(&old.id))
 }
 

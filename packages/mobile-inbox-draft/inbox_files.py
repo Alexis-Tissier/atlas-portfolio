@@ -165,7 +165,7 @@ def advertise(conn: sqlite3.Connection, extras: dict):
     tables = set(x[0] for x in conn.execute("SELECT name FROM sqlite_master WHERE type='table'"))
     if {"accounts","transactions","securities"} <= tables:
         extras["mobileSync"].update(_portfolio_edit_records(conn))
-        extras["mobileSync"]["features"] += ["account_edit_v1","transaction_edit_v1","asset_edit_v1","security_create_v1"]
+        extras["mobileSync"]["features"] += ["account_edit_v1","transaction_edit_v1","asset_edit_v1","security_create_v1","transaction_import_v1"]
         extras["mobileSync"]["assetEditRecords"] = _asset_edit_records(conn,tables)
 
     if "budget_state" in tables:
