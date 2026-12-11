@@ -48,6 +48,17 @@ import Foundation
         let encodedAsset = try JSONEncoder().encode(AtlasWriteIntent.assetCreate(vehicle))
         let decodedAsset = try JSONDecoder().decode(AtlasWriteIntent.self, from: encodedAsset)
         precondition(decodedAsset == .assetCreate(vehicle))
-        print("Verified account, transaction and asset wire types and legacy gates.")
+        let settings = AtlasBudgetSettingsRecord.Fields(
+            rules: [.init(keyword: "Fictif", category: "Courses", nature: "Variable")],
+            merchants: [.init(key: "Marchand", category: "Courses", nature: "Variable", confidence: "Fiable")],
+            categories: ["Courses"])
+        var draftSettings = settings; draftSettings.categories.append("Autre")
+        let settingsPatch = AtlasRecordPatch.build(collection: "budget", id: "budget-settings-v1", source: settings.wire, proposed: draftSettings.wire)!
+        precondition(settingsPatch.expected == ["categories":.list([.text("Courses")])])
+        precondition(settingsPatch.changes == ["categories":.list([.text("Courses"),.text("Autre")])])
+        let settingsData = try JSONEncoder().encode(AtlasWriteIntent.recordPatch(settingsPatch))
+        let settingsValue = try JSONDecoder().decode(AtlasWriteIntent.self, from: settingsData)
+        precondition(settingsValue == .recordPatch(settingsPatch))
+        print("Verified account, transaction, assets, budget settings wire types and legacy gates.")
     }
 }
