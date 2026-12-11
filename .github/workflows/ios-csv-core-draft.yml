@@ -1,0 +1,14 @@
+name: Atlas iOS CSV core draft
+on:
+  push:
+    branches: [atlas-ios-csv-draft]
+permissions:
+  contents: read
+jobs:
+  verify-csv:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          swiftc apps/ios/Sources/AtlasLocalCSV.swift apps/ios/tests/local-csv/VerifyCSV.swift -o "${RUNNER_TEMP}/atlas-csv-check"
+          "${RUNNER_TEMP}/atlas-csv-check"
