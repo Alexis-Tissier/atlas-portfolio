@@ -1,4 +1,6 @@
 mod mobile_sync;
+#[path = "../../../../packages/mobile-inbox-draft/desktop_guards.rs"]
+mod mobile_desktop_guards;
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -1450,8 +1452,16 @@ fn save_budget_to(c:&Connection,state:Value)->Result<(),String>{
 }
 
 #[tauri::command]
-fn save_budget_state(state:Value)->Result<(),String>{
-    save_budget_to(&open_database()?,state)
+fn save_budget_state(base:Value,state:Value)->Result<Value,String>{
+    let mut connection=open_database()?;
+    let tx=connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|e|e.to_string())?;
+    let current=load_budget_from(&tx)?.unwrap_or_else(||base.clone());
+    let merged=mobile_desktop_guards::merge_budget(&current,&base,&state)?
+        .map_err(|_|"Le budget a changé sur un autre appareil. Cette saisie n’a rien remplacé. Recharge le budget avant de réessayer.".to_string())?;
+    save_budget_to(&tx,merged.clone())?;
+    tx.commit().map_err(|e|e.to_string())?;
+    Ok(merged)
 }
 
 // Explicit opt-in synchronization of NEW budget movements only. Historic imports never touch balances.

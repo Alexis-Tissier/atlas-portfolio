@@ -23,7 +23,10 @@ export default function BudgetPage({isPrivacyMode,atlasAccounts,onAccountsChange
  useEffect(()=>{let active=true;invoke<Budget|null>("get_budget_state").then(x=>{if(active)setBudget(x??emptyBudget());}).catch(e=>{if(active)setError(String(e));});return()=>{active=false;};},[]);
  async function save(next:Budget,notice:string){
   if(lock.current)return false;lock.current=true;setBusy(true);setError("");setMessage("");
-  try{await invoke("save_budget_state",{state:next});setBudget(next);setMessage(notice);return true;}
+  try{
+   const committed=await invoke<Budget|null>("save_budget_state",{base:budget??emptyBudget(),state:next});
+   setBudget(committed??next);setMessage(notice);return true;
+  }
   catch(e){setError(String(e));return false;}
   finally{lock.current=false;setBusy(false);}
  }
