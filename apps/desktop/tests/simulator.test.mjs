@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import vm from "node:vm";
+import { createDefaultScenario, createExample, simulate } from "../src/core/forecastEngine.mjs";
 import { buildSimulatorSeed, simulatorSeedVersion } from "../src/core/simulatorSeed.ts";
 
 test("precise Atlas capital, disjoint holdings, exclusions and debts", () => {
@@ -26,45 +26,40 @@ test("precise Atlas capital, disjoint holdings, exclusions and debts", () => {
   assert.throws(() => buildSimulatorSeed([account("a","pea", Infinity)], [], [], []), /exploitable/);
 });
 
-const h = readFileSync(new URL("../src/simulator/source.html", import.meta.url), "utf8");
-const js = readFileSync(new URL("../src/simulator/runtime.js", import.meta.url), "utf8");
-test("reviewed simulator has no active markup, network, storage or outbound bridge", () => {
-  assert.doesNotMatch(h, /<(?:script|img|link|iframe|form|base|object|a)\b|\s(?:on\w+|href|src)\s*=/i);
-  assert.doesNotMatch(js, /https?:\/\/|(?:fetch|postMessage|XMLHttpRequest|WebSocket)\s*\(|navigator\.|window\.location|localStorage|sessionStorage|__TAURI/);
-  assert.match(js, /event\.source !== window\.parent/);
-  assert.match(js, /\$\{html\(ev\.label\)\}/);
-});
 
-test("sandbox code hydrates from numeric parent payload only, zero-return extras, and independent snapshots", () => {
-  const parent = {};
-  const listeners = {};
-  const elements = new Map();
-  const el = (id) => {
-    if (!elements.has(id)) elements.set(id, { classList: { add() {}, remove() {}, toggle() {} }, addEventListener() {} });
-    return elements.get(id);
-  };
-  const ctx = vm.createContext({window:{parent,addEventListener:(name,f)=>{listeners[name]=f;}},
-    document:{addEventListener(){}, getElementById: el, querySelectorAll: () => []},
-    setTimeout(){}, requestAnimationFrame(){},
+const legacyFixtures=JSON.parse(readFileSync(new URL("./fixtures/forecast-0.1.24.json",import.meta.url),"utf8"));
+function comparable(a,b,label) {
+  if(typeof b==="number") {
+    assert.equal(typeof a,"number",label);
+    assert.ok(Math.abs(a-b) <= Math.max(1e-8, Math.abs(b)*1e-11),label+" ("+a+" vs "+b+")");
+  } else if(Array.isArray(b)) {
+    assert.equal(a.length,b.length,label+".length");
+    for(let i=0;i<b.length;i++)comparable(a[i],b[i],label+"["+i+"]");
+  } else if(b!==null&&typeof b==="object"){
+    assert.deepEqual(Object.keys(a).sort(),Object.keys(b).sort(),label+" keys");
+    for(const k in b)comparable(a[k],b[k],label+"."+k);
+  } else if(typeof b==="string") {
+    assert.equal(a.replace(/\s/g," "),b.replace(/\s/g," "),label);
+  } else assert.equal(a,b,label);
+}
+for(const {name,cfg,variants} of legacyFixtures) {
+  test("legacy 0.1.24 numerical parity: "+name,()=>{
+    [0,-2,2].forEach((delta,i)=>{
+      const copy=structuredClone(cfg);
+      if(delta)for(const e of Object.values(copy.expert)) e.rate+=delta;
+      comparable(simulate(copy),variants[i],name+" / "+delta);
+    });
+    if(["achatRp","fire4","complet"].includes(name)) comparable(simulate(createExample(name)),variants[0],name+" preset");
   });
-  vm.runInContext(js, ctx);
-  vm.runInContext("renderAll = () => { lastSim = simulate(state); }; state.stages = [createStage({duration: 1})];", ctx);
-  const seed = [2401, 2600000,0,0,0,100000,0,0,0,0,200000,330000,10000000,9000000];
-  listeners.message({source:{},data:seed});
-  listeners.message({source:parent,data:[...seed, 0]});
-  assert.equal(vm.runInContext("state.initAmounts.livretA",ctx), 0);
-  listeners.message({source:parent,data:seed});
-  assert.equal(vm.runInContext("lastSim.series.totalNet[0]",ctx), 42300);
-  assert.equal(vm.runInContext("lastSim.series.cto",ctx), undefined);
-  assert.equal(vm.runInContext("lastSim.series.safeNet[0]",ctx), 26000, "Initial value is not a new capped contribution");
-  assert.equal(vm.runInContext("lastSim.series.productiveNet[0]",ctx), 27000);
-  assert.equal(vm.runInContext("lastSim.series.staticLiabilities[1]",ctx), -90000);
-  assert.equal(vm.runInContext("lastSim.series.staticAssets[1]",ctx), 105300);
-  vm.runInContext("freezeScenario('A')", ctx);
-  listeners.message({source:parent,data:[2401,...Array(13).fill(0)]});
-  assert.equal(vm.runInContext("lastSim.series.totalNet[0]",ctx), 0);
-  assert.equal(vm.runInContext("frozen.A.series.totalNet[0]",ctx), 42300);
-  vm.runInContext("freezeScenario('B')", ctx);
-  assert.equal(vm.runInContext("frozen.B.series.totalNet[0]",ctx), 0);
-  assert.equal(vm.runInContext("html('<img>')",ctx), "&lt;img&gt;");
+}
+test("editable projection remains pure, frozen A/B do not inherit future edits",()=>{
+  const cfg=createDefaultScenario();
+  cfg.initAmounts.pea=1000;cfg.baseline.personal=1200;cfg.baseline.debt=400;cfg.initTotal=1000;
+  const before=structuredClone(cfg), first=simulate(cfg), frozen=structuredClone(first);
+  assert.deepEqual(cfg,before);
+  assert.equal(first.series.totalNet[0],1800);
+  assert.equal(first.series.productiveNet[0],1000);
+  cfg.baseline.personal=900;
+  assert.equal(simulate(cfg).series.totalNet[0],1500);
+  assert.equal(frozen.series.totalNet[0],1800);
 });

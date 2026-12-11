@@ -1068,7 +1068,7 @@ function App() {
 
           {(visitedPages.has("Prévisionnel") || currentPage === "Prévisionnel") ? (
             <div className="cached-page" hidden={currentPage !== "Prévisionnel"}>
-              <PortfolioSimulatorPage isPrivacyMode={isPrivacyMode} active={currentPage === "Prévisionnel"} />
+              <PortfolioSimulatorPage isPrivacyMode={isPrivacyMode} isDarkMode={isDarkMode} active={currentPage === "Prévisionnel"} />
             </div>
           ) : null}
 

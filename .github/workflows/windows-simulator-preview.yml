@@ -1,7 +1,7 @@
-name: Atlas Windows simulator and encrypted sync validation
+name: Atlas Windows native forecast and paired sync validation
 on:
   push:
-    branches: [atlas-win-simulator-0124]
+    branches: [atlas-win-forecast-0125]
 permissions:
   contents: read
 jobs:
@@ -62,7 +62,14 @@ jobs:
           node (Join-Path $prefix 'node_modules/playwright/cli.js') install chromium
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:ATLAS_PLAYWRIGHT_ROOT = $prefix
+          $env:ATLAS_FORECAST_SCREENSHOT = Join-Path $env:RUNNER_TEMP 'Atlas-Previsionnel-0.1.25.png'
           node scripts/verify-simulator-desktop.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Atlas-Windows-0.1.25-visual
+          path: ${{ runner.temp }}/Atlas-Previsionnel-0.1.25.png
+          retention-days: 7
+          if-no-files-found: error
       - shell: pwsh
         run: |
           $env:ATLAS_SYNC_EXE = (Resolve-Path apps/desktop/src-tauri/resources/atlas-sync.exe).Path
@@ -79,16 +86,16 @@ jobs:
       - name: Smoke-install into an ephemeral Windows directory and check bundled sync helper
         shell: pwsh
         run: |
-          $artifacts = Join-Path $env:RUNNER_TEMP "atlas-windows-0124-private"
+          $artifacts = Join-Path $env:RUNNER_TEMP "atlas-windows-0125-private"
           New-Item -ItemType Directory -Force $artifacts | Out-Null
-          $files = @(Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis -Filter "*0.1.24*x64*setup.exe")
+          $files = @(Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis -Filter "*0.1.25*x64*setup.exe")
           if ($files.Count -ne 1) { throw "Expected one NSIS setup executable" }
           $dir = Join-Path $env:RUNNER_TEMP "atlas-clean-install"
           $p = Start-Process -FilePath $files[0].FullName -ArgumentList @('/S', "/D=$dir") -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw "NSIS installation failed: $($p.ExitCode)" }
           $main = Get-ChildItem $dir -Filter 'atlas-portfolio.exe'
           if (!$main -or !$main.Length) { throw "App not present after installation" }
-          if ($main.VersionInfo.FileVersion -notlike "0.1.24*") { throw "Installed executable has the wrong version" }
+          if ($main.VersionInfo.FileVersion -notlike "0.1.25*") { throw "Installed executable has the wrong version" }
           $helper = Join-Path $dir "resources/atlas-sync.exe"
           if (!(Test-Path $helper)) { throw "Encrypted-sync helper not present after installation" }
           if ((Get-FileHash $helper).Hash -ne (Get-FileHash apps/desktop/src-tauri/resources/atlas-sync.exe).Hash) { throw "Installer packed a different sync helper" }
@@ -96,7 +103,7 @@ jobs:
           "$((Get-FileHash $files[0].FullName).Hash.ToLowerInvariant())  $($files[0].Name)" | Set-Content -Encoding ascii (Join-Path $artifacts "SHA256SUMS.txt")
       - uses: actions/upload-artifact@v4
         with:
-          name: Atlas-Windows-0.1.24
-          path: ${{ runner.temp }}/atlas-windows-0124-private
+          name: Atlas-Windows-0.1.25
+          path: ${{ runner.temp }}/atlas-windows-0125-private
           retention-days: 7
           if-no-files-found: error

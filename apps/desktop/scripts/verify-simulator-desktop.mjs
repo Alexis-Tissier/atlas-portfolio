@@ -60,39 +60,71 @@ try {
     console.error("Visible page:", (await page.locator("body").innerText()).slice(0, 500));
     throw e;
   }
-  const iframe = page.locator("iframe.atlas-simulator-frame");
-  await iframe.waitFor();
-  assert.equal(await iframe.getAttribute("sandbox"), "allow-scripts");
-  const frameBounds = await iframe.boundingBox();
-  const mainBounds = await page.locator(".app-shell > .main").boundingBox();
-  assert.ok(frameBounds.x > mainBounds.x && frameBounds.x + frameBounds.width <= mainBounds.x + mainBounds.width,
-            "Forecast must fit in the Atlas content pane, with sidebar and padding preserved");
-  const content = page.frameLocator("iframe.atlas-simulator-frame");
-  await content.locator("#atlas-base-net").waitFor();
-  const expectText = async (control, value) => {
-    for (let i=0;i<50;i++) {
-      if ((await control.textContent()).replace(/\s/g,"") === value) return;
+  const forecast = page.locator(".fc-page");
+  await forecast.waitFor();
+  assert.equal(await forecast.locator("iframe").count(),0);
+  const expectText=async(locator,want)=>{
+    for(let i=0;i<60;i++){
+      if((await locator.textContent()).replace(/\s/g,"")===want)return;
       await sleep(100);
     }
-    throw new Error("Unexpected value: " + await control.textContent());
+    throw new Error("Unexpected value: "+await locator.textContent());
   };
-  await expectText(content.locator("#atlas-base-net"), "2450€");
-  assert.ok(await content.locator("#mainChart").isVisible());
-  assert.equal(await content.locator("#atlas-base-personal").inputValue(), "1706.9");
-  await content.locator("#atlas-base-personal").fill("1000");
-  await content.locator("#atlas-base-personal").press("Tab");
-  await expectText(content.locator("#atlas-base-net"),"1743€");
+  const initial=page.getByTestId("forecast-starting");
+  const exact=page.getByTestId("forecast-value");
+  await expectText(initial,"2450,00€");
+  await expectText(exact,"2450,00€");
+  const chart=forecast.locator("canvas");
+  assert.ok(await chart.isVisible());
+  await page.getByRole("slider",{name:"Année affichée"}).focus();
+  await page.keyboard.press("ArrowRight");
+  assert.notEqual((await exact.textContent()).replace(/\s/g,""),"2450,00€");
+  await page.keyboard.press("Home");
+  await expectText(exact,"2450,00€");
+  await page.getByRole("button",{name:"Figer le scénario A"}).click();
+  await expectText(page.getByTestId("forecast-frozen-A"),"2450,00€");
+  const capital=page.getByTestId("forecast-base-personal");
+  assert.equal(await capital.inputValue(),"1706.9");
+  await capital.fill("1000");
+  await capital.press("Tab");
+  await expectText(initial,"1743,10€");
+  await expectText(page.getByTestId("forecast-frozen-A"),"2450,00€");
+  await page.getByRole("button",{name:"Figer le scénario B"}).click();
+  await expectText(page.getByTestId("forecast-frozen-B"),"1743,10€");
   await page.getByRole("button",{name:"Masquer prix"}).click();
-  assert.equal(await iframe.isVisible(), false);
+  assert.equal(await forecast.locator("canvas").count(),0);
+  assert.equal(await page.getByTestId("forecast-starting").count(),0);
   await page.getByRole("button",{name:"Afficher prix"}).click();
-  await expectText(content.locator("#atlas-base-net"),"1743€");
+  await expectText(initial,"1743,10€");
   await page.getByRole("button",{name:"Reprendre mon patrimoine actuel"}).click();
-  await expectText(content.locator("#atlas-base-net"),"2450€");
+  await expectText(initial,"2450,00€");
+  await expectText(page.getByTestId("forecast-frozen-B"),"1743,10€");
+  await page.getByRole("button",{name:"Paliers",exact:true}).click();
+  await page.getByRole("button",{name:"Ajouter un palier"}).click();
+  assert.ok(await page.getByText("Palier 2",{exact:true}).count()>0);
+  await page.getByRole("button",{name:"Événements",exact:true}).click();
+  await page.getByRole("button",{name:"+ Arbitrage",exact:true}).click();
+  await page.getByLabel("Mode de l’arbitrage").selectOption("pct");
+  await page.getByLabel("Part transférée").fill("25");
+  await page.getByRole("button",{name:"Hypothèses",exact:true}).click();
+  assert.ok(await page.getByLabel("Plafond de déduction PER").isVisible());
+  await page.setViewportSize({width:1100,height:740});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+2),"No horizontal viewport overflow");
+  const pane = await page.locator(".app-shell > .main").boundingBox();
+  const view = await forecast.boundingBox();
+  assert.ok(view.x>pane.x && view.x+view.width<=pane.x+pane.width+2,"Forecast stays in the Atlas content pane");
+  await page.setViewportSize({width:1440,height:900});
+  await page.getByRole("button",{name:"Capital",exact:true}).click();
+  await page.getByRole("button",{name:"Projection",exact:true}).click();
+  if (process.env.ATLAS_FORECAST_SCREENSHOT) {
+    await page.locator(".app-shell > .main").evaluate(el=>el.scrollTop=0);
+    await page.screenshot({path:process.env.ATLAS_FORECAST_SCREENSHOT});
+  }
   assert.deepEqual(external,[]);
   assert.deepEqual(pageErrors,[]);
   const calls = await page.evaluate(() => window.atlasSmokeInvokes);
   assert.equal(calls.some(x => /^(create|update|delete|import|save)_/.test(x) && x !== "update_open_position_prices"),false);
-  console.log("Prévisionnel desktop smoke passed: initial capital, offline chart, edit, privacy, reset, no native write.");
+  console.log("Native Forecast desktop smoke passed: Atlas panel, precise cursor, A/B isolation, privacy, reset, stages, events, assumptions, narrow viewport and no native write.");
 } finally {
   await browser?.close();
   server.kill();
