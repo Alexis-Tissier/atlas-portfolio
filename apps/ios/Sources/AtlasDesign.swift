@@ -105,3 +105,22 @@ extension View {
             .toolbarBackground(.hidden, for: .navigationBar)
     }
 }
+
+struct AtlasFilterLabel: View {
+    let title: String, icon: String
+    var selected = false
+
+    var body: some View {
+        let label = Label(title, systemImage: icon)
+            .font(.subheadline.weight(.semibold))
+            .lineLimit(1)
+            .foregroundStyle(selected ? AtlasTheme.brand : Color.primary)
+            .padding(.horizontal, 12).frame(minHeight: 40)
+
+        if #available(iOS 26, *) {
+            label.glassEffect(.regular.interactive(), in: .capsule)
+        } else {
+            label.background(selected ? AtlasTheme.brand.opacity(0.13) : Color.primary.opacity(0.065), in: Capsule())
+        }
+    }
+}

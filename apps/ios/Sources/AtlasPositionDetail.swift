@@ -59,9 +59,12 @@ struct AtlasPositionDetail: View {
                 LabeledContent("Symbole", value: ticker)
                 if let name = snapshot.accounts.first(where: { $0.id == account })?.name { LabeledContent("Compte", value: name) }
                 if let p = open {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Dernier cours Atlas").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        Text(fmt.money(p.price)).font(.system(.title, design: .rounded, weight: .bold)).monospacedDigit()
+                        Text("PRU " + fmt.money(p.average)).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    }.padding(.vertical, 4)
                     LabeledContent("Quantité", value: fmt.number(p.quantity))
-                    LabeledContent("Dernier cours Atlas", value: fmt.money(p.price))
-                    LabeledContent("PRU", value: fmt.money(p.average))
                     LabeledContent("Valeur", value: fmt.money(p.value))
                     LabeledContent("Plus-value latente", value: fmt.money(p.gain))
                 }

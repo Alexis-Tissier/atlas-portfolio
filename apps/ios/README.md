@@ -1,4 +1,4 @@
-# Atlas iPhone · version de travail 0.0.6
+# Atlas iPhone · version de travail 0.0.7
 
 Application native SwiftUI pour iOS 17 et ultérieur. Les cinq onglets sont Accueil,
 Positions, Transactions, Performance et Budget. Le bouton de synchronisation se
@@ -8,6 +8,10 @@ Dans Performance, glisser directement sur une courbe affiche la date et la valeu
 enregistrées. Dans une fiche, les achats et ventes sont repérés sur leur séance.
 Le prix d’exécution en EUR est affiché séparément du prix de marché ; le PRU n’est
 tracé que sur les graphes en EUR et dans la plage affichée.
+
+Les cinq écrans ont des compositions distinctes : aperçu du patrimoine, liste
+des positions et des cycles clôturés, journal daté avec filtres, grand graphique
+de performance multi-comptes, bilan du mois et catégories dépliables.
 
 ## Copie de Windows
 

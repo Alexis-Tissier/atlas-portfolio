@@ -57,6 +57,7 @@ private struct HistoryChart: View {
     let points: [AtlasPoint]
     var title = "Valorisation"
     var percent = false
+    var prominent = false
     @State private var dateUnderFinger: Date?
     @State private var pinned: Date?
 
@@ -76,7 +77,8 @@ private struct HistoryChart: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title).font(.subheadline.weight(.semibold))
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(readout(chosen.value)).font(.system(.title3, design: .rounded, weight: .bold)).monospacedDigit()
+                        Text(readout(chosen.value)) .font(.system(prominent ? .title : .title3, design: .rounded, weight: .bold)).monospacedDigit()
+                            .lineLimit(1).minimumScaleFactor(0.65)
                         Spacer(minLength: 4)
                         VStack(alignment: .trailing, spacing: 2) {
                             Text(AtlasChartMath.label(chosen.date, wide: true))
@@ -119,7 +121,7 @@ private struct HistoryChart: View {
                     }
                     .chartYScale(domain: .automatic(includesZero: false))
                     .chartXSelection(value: $dateUnderFinger)
-                    .frame(height: 154)
+                    .frame(height: prominent ? 220 : 154)
                     .accessibilityLabel(title + " : valeurs aux dates enregistrées")
                     .accessibilityAdjustableAction { direction in
                         guard let idx = data.firstIndex(where: { $0.date == chosen.date }) else { return }
@@ -321,6 +323,23 @@ struct AtlasPositions: View {
     @State private var search = ""
     var fmt: AtlasFormat { .init(hidden: hidden) }
     func matches(_ text: String) -> Bool { search.isEmpty || text.localizedCaseInsensitiveContains(search) }
+
+    private func positionLabel(name: String, subtitle: String, value: Double, gain: Double, cost: Double, closed: Bool = false) -> some View {
+        let tone: Color = gain < 0 ? .red : .green
+        return HStack(spacing: 10) {
+            AtlasGlyph(icon: closed ? "checkmark" : "chart.line.uptrend.xyaxis", tint: closed ? .secondary : AtlasTheme.brand, size: 33)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(name).font(.subheadline.weight(.semibold))
+                Text(subtitle).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 6)
+            VStack(alignment: .trailing, spacing: 4) {
+                Text(fmt.money(value)).font(.subheadline.weight(.semibold)).foregroundStyle(closed && !hidden ? tone : .primary)
+                Text((closed ? "" : fmt.money(gain) + " · ") + fmt.percent(cost > 0 ? 100 * gain / cost : nil))
+                    .font(.caption).foregroundStyle(hidden ? Color.secondary : tone)
+            }.monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+        }.padding(.vertical, 5)
+    }
     var body: some View {
         List {
             AtlasScreenLead(kicker: "PORTEFEUILLE", heading: "Positions", hint: "Lignes ouvertes et cycles clôturés", icon: "chart.pie.fill")
@@ -334,7 +353,7 @@ struct AtlasPositions: View {
                     NavigationLink {
                         AtlasPositionDetail(snapshot: snapshot, name: p.name, ticker: p.ticker, account: p.account, security: p.security, open: p, closed: nil, demo: demo, hidden: hidden)
                     } label: {
-                        ValueRow(title: p.name, value: fmt.money(p.value), detail: (snapshot.accounts.first { $0.id == p.account }?.name ?? p.ticker) + " · " + fmt.money(p.gain) + " (" + fmt.percent(p.cost > 0 ? 100 * p.gain / p.cost : nil) + ")")
+                        positionLabel(name: p.name, subtitle: snapshot.accounts.first { $0.id == p.account }?.name ?? p.ticker, value: p.value, gain: p.gain, cost: p.cost)
                     }
                 }
             } else {
@@ -344,7 +363,7 @@ struct AtlasPositions: View {
                     NavigationLink {
                         AtlasPositionDetail(snapshot: snapshot, name: p.name, ticker: p.ticker, account: p.account, security: p.security, open: nil, closed: p, demo: demo, hidden: hidden)
                     } label: {
-                        ValueRow(title: p.name, value: fmt.money(p.gain), detail: p.date + " · " + fmt.percent(p.cost > 0 ? 100 * p.gain / p.cost : nil))
+                        positionLabel(name: p.name, subtitle: (snapshot.accounts.first { $0.id == p.account }?.name ?? p.ticker) + " · " + p.date, value: p.gain, gain: p.gain, cost: p.cost, closed: true)
                     }
                 }
             }
@@ -369,45 +388,74 @@ struct AtlasTrades: View {
         List {
             AtlasScreenLead(kicker: "JOURNAL", heading: "Transactions", hint: "Achats, ventes et mouvements", icon: "arrow.left.arrow.right")
             if snapshot.extras != nil {
-                Section("Filtres") {
-                    Picker("Compte", selection: $account) {
-                        Text("Tous").tag("")
-                        ForEach(snapshot.accounts) { Text($0.name).tag($0.id) }
-                    }
-                    Picker("Type", selection: $kind) {
-                        Text("Tous").tag("")
-                        ForEach(Array(Dictionary(grouping: snapshot.extras?.trades ?? [], by: \.type).keys).sorted(), id: \.self) { k in
-                            Text(snapshot.extras?.trades.first { $0.type == k }?.kind ?? k).tag(k)
+                HStack(spacing: 8) {
+                    Menu {
+                        Picker("Compte", selection: $account) {
+                            Text("Tous les comptes").tag("")
+                            ForEach(snapshot.accounts) { Text($0.name).tag($0.id) }
                         }
-                    }
-                }
-                Section("Journal") {
-                    if rows.isEmpty { Text("Aucune transaction trouvée").foregroundStyle(.secondary) }
-                    ForEach(rows) { t in
-                        NavigationLink {
-                            Form {
-                                LabeledContent("Date", value: t.date)
-                                LabeledContent("Type", value: t.kind)
-                                if let name = t.name { LabeledContent("Titre", value: name) }
-                                if let id = t.account, let name = snapshot.accounts.first(where: { $0.id == id })?.name { LabeledContent("Compte", value: name) }
-                                if let id = t.from, let name = snapshot.accounts.first(where: { $0.id == id })?.name { LabeledContent("Depuis", value: name) }
-                                if let id = t.to, let name = snapshot.accounts.first(where: { $0.id == id })?.name { LabeledContent("Vers", value: name) }
-                                if let qty = t.quantity { LabeledContent("Quantité", value: fmt.number(qty)) }
-                                if let price = t.price { LabeledContent("Prix unitaire enregistré", value: fmt.number(price)) }
-                                LabeledContent("Montant", value: fmt.money(t.amount))
-                                LabeledContent("Frais", value: fmt.money(t.fees))
-                            }.atlasList().navigationTitle(t.kind)
-                        } label: {
-                            HStack(spacing: 9) {
-                                AtlasGlyph(icon: t.type == "buy" ? "arrow.down.left" : (t.type == "sell" ? "arrow.up.right" : "arrow.left.arrow.right"), size: 34)
-                                ValueRow(title: t.name ?? t.kind, value: fmt.money(t.amount), detail: t.date + (t.name == nil ? "" : " · " + t.kind))
+                    } label: {
+                        AtlasFilterLabel(title: snapshot.accounts.first { $0.id == account }?.name ?? "Compte", icon: "wallet.bifold", selected: !account.isEmpty)
+                    }.accessibilityIdentifier("atlasTradesAccount")
+                    Menu {
+                        Picker("Type", selection: $kind) {
+                            Text("Tous les types").tag("")
+                            ForEach(Array(Dictionary(grouping: snapshot.extras?.trades ?? [], by: \.type).keys).sorted(), id: \.self) { k in
+                                Text(snapshot.extras?.trades.first { $0.type == k }?.kind ?? k).tag(k)
                             }
                         }
+                    } label: {
+                        AtlasFilterLabel(title: snapshot.extras?.trades.first { $0.type == kind }?.kind ?? "Type", icon: "line.3.horizontal.decrease", selected: !kind.isEmpty)
+                    }.accessibilityIdentifier("atlasTradesKind")
+                    Spacer(minLength: 0)
+                }.listRowBackground(Color.clear).listRowInsets(.init()).listRowSeparator(.hidden)
+
+                if rows.isEmpty { Text("Aucune transaction trouvée").foregroundStyle(.secondary) }
+                let days = Dictionary(grouping: rows, by: { String($0.date.prefix(10)) })
+                ForEach(days.keys.sorted(by: >), id: \.self) { day in
+                    Section {
+                        ForEach(days[day] ?? []) { t in
+                            NavigationLink {
+                                transactionDetail(t)
+                            } label: {
+                                transactionRow(t)
+                            }
+                        }
+                    } header: {
+                        Label(AtlasChartMath.date(day).map { AtlasChartMath.label($0, wide: true) } ?? day, systemImage: "circle.fill")
+                            .font(.caption.weight(.bold)).foregroundStyle(.secondary)
                     }
                 }
             } else { Text("Refais ton export Atlas Windows pour charger le journal.").foregroundStyle(.secondary) }
         }.atlasList().navigationTitle("").navigationBarTitleDisplayMode(.inline).searchable(text: $search, prompt: "Rechercher une transaction")
     }
+
+    private func transactionRow(_ t: AtlasTrade) -> some View {
+        let icon = t.type == "buy" ? "arrow.down.left" : (t.type == "sell" ? "arrow.up.right" : "arrow.left.arrow.right")
+        let tone: Color = t.type == "buy" ? AtlasTheme.brand : (t.type == "sell" ? .green : .secondary)
+        return HStack(spacing: 10) {
+            AtlasGlyph(icon: icon, tint: tone, size: 31)
+            ValueRow(title: t.name ?? t.kind, value: fmt.money(t.amount),
+                     detail: t.kind + (t.account.flatMap { id in snapshot.accounts.first { $0.id == id }?.name }.map { " · " + $0 } ?? ""))
+        }
+        .padding(.vertical, 3)
+    }
+
+    private func transactionDetail(_ t: AtlasTrade) -> some View {
+        Form {
+            LabeledContent("Date", value: t.date)
+            LabeledContent("Type", value: t.kind)
+            if let name = t.name { LabeledContent("Titre", value: name) }
+            if let id = t.account, let name = snapshot.accounts.first(where: { $0.id == id })?.name { LabeledContent("Compte", value: name) }
+            if let id = t.from, let name = snapshot.accounts.first(where: { $0.id == id })?.name { LabeledContent("Depuis", value: name) }
+            if let id = t.to, let name = snapshot.accounts.first(where: { $0.id == id })?.name { LabeledContent("Vers", value: name) }
+            if let qty = t.quantity { LabeledContent("Quantité", value: fmt.number(qty)) }
+            if let price = t.price { LabeledContent("Prix unitaire enregistré", value: fmt.number(price)) }
+            LabeledContent("Montant", value: fmt.money(t.amount))
+            LabeledContent("Frais", value: fmt.money(t.fees))
+        }.atlasList().navigationTitle(t.kind)
+    }
+
 }
 
 struct AtlasPerformance: View {
@@ -415,6 +463,7 @@ struct AtlasPerformance: View {
     @State private var selectedAccounts: Set<String> = []
     @State private var choosingAccounts = false
     @State private var period = 0
+    @State private var showReturn = false
     var fmt: AtlasFormat { .init(hidden: hidden) }
     var allSelected: Bool {
         selectedAccounts.isEmpty || selectedAccounts == Set(snapshot.accounts.map(\.id))
@@ -436,36 +485,49 @@ struct AtlasPerformance: View {
         let performance = AtlasScope.performance(snapshot, selected: selectedAccounts)
         List {
             AtlasScreenLead(kicker: "PORTEFEUILLE", heading: "Performance", hint: "Rendements, gains et apports", icon: "chart.line.uptrend.xyaxis")
-            Section {
-                Button {
-                    choosingAccounts = true
-                } label: {
-                    HStack {
-                        Text("Comptes").foregroundStyle(.primary)
-                        Spacer()
-                        Text(scopeName).multilineTextAlignment(.trailing)
-                        Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold))
+            VStack(alignment: .leading, spacing: 8) {
+                Button { choosingAccounts = true } label: {
+                    AtlasFilterLabel(title: scopeName, icon: "line.3.horizontal.decrease", selected: !allSelected)
+                }.buttonStyle(.plain).accessibilityIdentifier("atlasPerformanceScope")
+                if !allSelected {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 7) {
+                            ForEach(snapshot.accounts.filter { selectedAccounts.contains($0.id) }) { row in
+                                Button { selectedAccounts.remove(row.id) } label: {
+                                    AtlasFilterLabel(title: row.name, icon: "xmark", selected: true)
+                                }.buttonStyle(.plain).accessibilityLabel("Retirer " + row.name)
+                            }
+                        }
                     }
-                }.accessibilityIdentifier("atlasPerformanceScope")
-            }
+                }
+            }.listRowBackground(Color.clear).listRowInsets(.init(top: 0, leading: 2, bottom: 4, trailing: 2))
             if let l = performance?.totals {
+                Section {
+                    VStack(alignment: .leading, spacing: 11) {
+                        HStack(spacing: 14) {
+                            keyFigure("Gain depuis l’ouverture", fmt.money(l.totalGain))
+                            keyFigure("TWR estimé", fmt.percent(l.twr))
+                        }
+                        Picker("Période", selection: $period) {
+                            Text("Tout").tag(0); Text("1 mois").tag(1); Text("6 mois").tag(6); Text("1 an").tag(12)
+                        }.pickerStyle(.segmented)
+                        if !hidden {
+                            HistoryChart(points: trimmed(showReturn ? l.flowAdjustedHistory : (performance?.history ?? [])),
+                                         title: showReturn ? "Rendement TWR estimé" : "Valeur du portefeuille", percent: showReturn, prominent: true)
+                            if l.flowAdjustedHistory.count > 1 {
+                                Picker("Série", selection: $showReturn) {
+                                    Text("Valeur").tag(false); Text("Rendement").tag(true)
+                                }.pickerStyle(.segmented)
+                            }
+                        }
+                    }.padding(16).modifier(AtlasSurface(radius: 26))
+                }.listRowBackground(Color.clear).listRowInsets(.init()).listRowSeparator(.hidden)
                 Section("Depuis l’ouverture") {
                     Metrics(pairs: [
-                        ("Gain total", fmt.money(l.totalGain)),
                         ("Rendement annualisé", fmt.percent(l.xirr)),
-                        ("Rendement TWR estimé", fmt.percent(l.twr)),
                         ("Plus-value réalisée", fmt.money(l.realized))
                     ])
                     if l.xirr == nil || l.twr == nil { Text("Un tiret indique un historique ou des flux insuffisants.").font(.caption).foregroundStyle(.secondary) }
-                }
-                Section("Valorisation et rendement") {
-                    Picker("Période", selection: $period) {
-                        Text("Tout").tag(0); Text("1 mois").tag(1); Text("6 mois").tag(6); Text("1 an").tag(12)
-                    }.pickerStyle(.segmented)
-                    if !hidden {
-                        HistoryChart(points: trimmed(performance?.history ?? []), title: "Valeur du portefeuille")
-                        if l.flowAdjustedHistory.count > 1 { HistoryChart(points: trimmed(l.flowAdjustedHistory), title: "Rendement TWR estimé", percent: true) }
-                    }
                 }
                 Section("Origine des gains") {
                     ValueRow(title: "Plus-value latente", value: fmt.money(l.unrealized))
@@ -562,6 +624,15 @@ struct AtlasPerformance: View {
             }
         }
     }
+
+    private func keyFigure(_ title: String, _ amount: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+            Text(amount).font(.system(.title3, design: .rounded, weight: .bold)).monospacedDigit()
+                .lineLimit(1).minimumScaleFactor(0.65)
+        }.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
+    }
+
 }
 
 struct AtlasBudget: View {
@@ -571,6 +642,11 @@ struct AtlasBudget: View {
     @State private var onlyReview = false
     var fmt: AtlasFormat { .init(hidden: hidden) }
     private var months: [String] { Set(snapshot.movements.map { String($0.date.prefix(7)) } + [AtlasBudgetMonth.previous()]).sorted(by: >) }
+    private var monthIndex: Int? { months.firstIndex(of: month) }
+    private func stepMonth(_ shift: Int) {
+        guard let index = monthIndex, months.indices.contains(index + shift) else { return }
+        month = months[index + shift]
+    }
     private var bankAccounts: [String] { Set(snapshot.movements.compactMap(\.account).filter { !$0.isEmpty }).sorted() }
     private var rows: [AtlasMovement] { snapshot.movements.filter { (month.isEmpty || $0.date.hasPrefix(month)) && (account.isEmpty || $0.account == account) }.sorted { $0.date > $1.date } }
     var body: some View {
@@ -585,34 +661,70 @@ struct AtlasBudget: View {
         let reviewCount = items.filter { $0.review ?? ($0.category == "À vérifier") }.count
         List {
             AtlasScreenLead(kicker: "ARGENT AU QUOTIDIEN", heading: "Budget", hint: "Revenus, dépenses et investissements", icon: "wallet.bifold.fill")
-            Section("Période") {
-                Picker("Mois", selection: $month) {
+            HStack(spacing: 9) {
+                monthArrow("chevron.left", title: "Mois précédent", shift: 1)
+                Spacer(minLength: 0)
+                Menu {
+                    Picker("Mois", selection: $month) {
+                        Text("Tous les mois").tag("")
+                        ForEach(months, id: \.self) { Text(AtlasBudgetMonth.label($0)).tag($0) }
+                    }
+                } label: {
+                    AtlasFilterLabel(title: month.isEmpty ? "Tous les mois" : AtlasBudgetMonth.label(month), icon: "calendar", selected: !month.isEmpty)
+                }.accessibilityIdentifier("atlasBudgetMonth")
+                Spacer(minLength: 0)
+                monthArrow("chevron.right", title: "Mois suivant", shift: -1)
+            }.listRowInsets(.init()).listRowBackground(Color.clear)
+            if !bankAccounts.isEmpty {
+                Picker("Compte bancaire", selection: $account) {
                     Text("Tous").tag("")
-                    ForEach(months, id: \.self) { Text(AtlasBudgetMonth.label($0)).tag($0) }
+                    ForEach(bankAccounts, id: \.self) { Text($0).tag($0) }
                 }
-                if !bankAccounts.isEmpty {
-                    Picker("Compte", selection: $account) {
-                        Text("Tous").tag("")
-                        ForEach(bankAccounts, id: \.self) { Text($0).tag($0) }
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Reste après investissements").font(.subheadline.weight(.medium)).foregroundStyle(.white.opacity(0.83))
+                Text(amount(income + refunds - fixed - variable - investment))
+                    .font(.system(.largeTitle, design: .rounded, weight: .bold)).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.65).foregroundStyle(.white)
+                HStack(spacing: 18) {
+                    budgetMetric("Revenus", amount(income), color: AtlasTheme.lime)
+                    budgetMetric("Dépenses", amount(fixed + variable), color: .white)
+                }
+            }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                .background(LinearGradient(colors: [AtlasTheme.midnight, Color(red: 0.12, green: 0.31, blue: 0.34)],
+                                           startPoint: .bottomLeading, endPoint: .topTrailing), in: RoundedRectangle(cornerRadius: 24))
+                .listRowBackground(Color.clear).listRowInsets(.init()).listRowSeparator(.hidden)
+            Section("Dépenses par catégorie") {
+                if categories.isEmpty { Text("Aucune dépense classée.").foregroundStyle(.secondary) }
+                ForEach(categories.indices, id: \.self) { i in
+                    let category = categories[i]
+                    DisclosureGroup {
+                        ForEach(items.filter { $0.category == category.name && ["Fixe", "Variable"].contains($0.nature) }) { m in
+                            ValueRow(title: m.merchant, value: amount(m.amountCents), detail: m.date)
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ValueRow(title: category.name, value: amount(category.cents))
+                            if !hidden {
+                                GeometryReader { g in
+                                    let ratio = Double(max(0, category.cents)) / Double(max(1, categories.first?.cents ?? 0))
+                                    Capsule().fill(AtlasTheme.brand.opacity(0.10))
+                                        .overlay(alignment: .leading) {
+                                            Capsule().fill(AtlasTheme.brand.opacity(0.70))
+                                                .frame(width: g.size.width * min(1, max(0, ratio)))
+                                        }
+                                }.frame(height: 4).accessibilityHidden(true)
+                            }
+                        }.padding(.vertical, 3)
                     }
                 }
             }
-            Section("Bilan") {
-                Metrics(pairs: [
-                    ("Revenus", amount(income)), ("Dépenses", amount(fixed + variable)),
-                    ("Avant investissements", amount(income + refunds - fixed - variable)),
-                    ("Après investissements", amount(income + refunds - fixed - variable - investment))
-                ])
+            Section("Bilan détaillé") {
+                ValueRow(title: "Avant investissements", value: amount(income + refunds - fixed - variable))
                 ValueRow(title: "Charges fixes", value: amount(fixed))
                 ValueRow(title: "Dépenses variables", value: amount(variable))
                 ValueRow(title: "Remboursements", value: amount(refunds))
                 ValueRow(title: "Investissements", value: amount(investment))
-            }
-            Section("Dépenses par catégorie") {
-                if categories.isEmpty { Text("Aucune dépense classée.").foregroundStyle(.secondary) }
-                ForEach(categories.indices, id: \.self) { i in
-                    ValueRow(title: categories[i].name, value: amount(categories[i].cents))
-                }
             }
             Section("Opérations") {
                 Toggle("À vérifier (\(reviewCount))", isOn: $onlyReview)
@@ -622,5 +734,20 @@ struct AtlasBudget: View {
             }
         }.atlasList().navigationTitle("").navigationBarTitleDisplayMode(.inline)
     }
+    private func monthArrow(_ icon: String, title: String, shift: Int) -> some View {
+        Button { stepMonth(shift) } label: {
+            Image(systemName: icon).font(.subheadline.weight(.semibold)).frame(width: 44, height: 44)
+        }.buttonStyle(.plain).foregroundStyle(AtlasTheme.brand)
+            .disabled(!months.indices.contains((monthIndex ?? -20) + shift)).accessibilityLabel(title)
+    }
+
+    private func budgetMetric(_ title: String, _ value: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.caption).foregroundStyle(.white.opacity(0.8))
+            Text(value).font(.subheadline.weight(.bold)).monospacedDigit().foregroundStyle(color)
+                .lineLimit(1).minimumScaleFactor(0.65)
+        }.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
+    }
+
     private func amount(_ cents: Int) -> String { fmt.money(Double(cents) / 100) }
 }
