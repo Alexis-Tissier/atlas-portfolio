@@ -56,7 +56,7 @@ actor AtlasPublicQuoteCache {
     }
 
     func refresh(symbols: [String], manual: Bool, now: Date = Date(),
-                 fetch: Fetch = { try await AtlasMarketSearch.datedQuote($0) }) async -> Result {
+                 fetch: @escaping Fetch = { try await AtlasMarketSearch.datedQuote($0) }) async -> Result {
         _ = values(now: now)
         guard !updating, !Task.isCancelled else { return .init(values: cache, requested: 0, succeeded: 0, limited: false) }
         updating = true
