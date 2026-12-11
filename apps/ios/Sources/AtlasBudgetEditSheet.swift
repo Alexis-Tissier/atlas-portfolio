@@ -7,6 +7,8 @@ struct AtlasBudgetEditSheet: View {
     let categories: [String]
     let hidden: Bool
     let submit: (AtlasWriteIntent) async throws -> Void
+    let keepPC: ((AtlasBudgetConflict) async throws -> Void)?
+    @State private var confirmingKeepPC = false
     @Environment(\.dismiss) private var dismiss
     @State private var draft: AtlasBudgetEditRecord.Fields
     @State private var confirmingDelete = false
@@ -14,10 +16,11 @@ struct AtlasBudgetEditSheet: View {
     @State private var error = ""
 
     init(movement: AtlasMovement, record: AtlasBudgetEditRecord, conflict: AtlasBudgetConflict?,
-         categories: [String], hidden: Bool, submit: @escaping (AtlasWriteIntent) async throws -> Void) {
+         categories: [String], hidden: Bool, submit: @escaping (AtlasWriteIntent) async throws -> Void,
+         keepPC: ((AtlasBudgetConflict) async throws -> Void)? = nil) {
         self.movement = movement; self.conflict = conflict
         _record = State(initialValue: record)
-        self.categories = categories; self.hidden = hidden; self.submit = submit
+        self.categories = categories; self.hidden = hidden; self.submit = submit; self.keepPC = keepPC
         _draft = State(initialValue: record.fields)
     }
 
@@ -80,6 +83,10 @@ struct AtlasBudgetEditSheet: View {
                 }
                 Button("Annuler", role: .cancel) {}
             } message: { Text("Atlas vérifiera que la ligne n’a pas changé sur le PC avant de la supprimer.") }
+            .confirmationDialog("Garder la version PC ?", isPresented: $confirmingKeepPC, titleVisibility: .visible) {
+                Button("Classer le conflit") { classifyConflict() }
+                Button("Annuler", role: .cancel) {}
+            } message: { Text("Cette tentative sera retirée des conflits à traiter sur cet iPhone. Aucune opération ni copie iCloud ne sera effacée.") }
         }
         .presentationDragIndicator(.visible).interactiveDismissDisabled(busy)
     }
@@ -112,6 +119,10 @@ struct AtlasBudgetEditSheet: View {
                     }
                 }
             }
+            if keepPC != nil {
+                Button("Garder la version PC") { confirmingKeepPC = true }
+                    .accessibilityIdentifier("atlasBudgetKeepPC")
+            }
             Text("Vérifie les champs ci-dessous. Rien ne repart tant que tu ne valides pas une nouvelle modification.").font(.footnote).foregroundStyle(.secondary)
         }
     }
@@ -141,6 +152,16 @@ struct AtlasBudgetEditSheet: View {
         !conflict.fields.isEmpty && conflict.fields.allSatisfy {
             guard ["note", "categoryOverride", "natureOverride"].contains($0.field), case .some(.text) = $0.proposed else { return false }
             return true
+        }
+    }
+
+    private func classifyConflict() {
+        guard !busy, let conflict, let keepPC else { return }
+        busy = true; error = ""
+        Task { @MainActor in
+            defer { busy = false }
+            do { try await keepPC(conflict); dismiss() }
+            catch { self.error = "Conflit non classé. Ferme la fiche et rouvre-la sur la copie la plus récente." }
         }
     }
 
