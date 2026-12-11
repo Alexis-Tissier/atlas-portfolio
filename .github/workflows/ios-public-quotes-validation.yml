@@ -1,0 +1,93 @@
+name: Atlas iOS 0.0.12 public market validation
+on:
+  push:
+    branches: [atlas-ios-local-quotes-draft]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install cryptography
+      - name: Verify local public quotes and no mutation of encrypted vault or inbox
+        run: |
+          swiftc apps/ios/Sources/AtlasMarketSearch.swift apps/ios/Sources/AtlasPublicQuoteCache.swift apps/ios/tests/local-csv/VerifyPublicQuotes.swift -o "$RUNNER_TEMP/atlas-public-quote-test"
+          "$RUNNER_TEMP/atlas-public-quote-test"
+      - name: Verify the one-minute scene scheduler and single sync lane
+        run: |
+          swiftc apps/ios/Sources/AtlasForegroundCadence.swift apps/ios/tests/write-queue/verify-foreground-cadence.swift -o "$RUNNER_TEMP/atlas-cadence-test"
+          "$RUNNER_TEMP/atlas-cadence-test"
+          ! grep -R -E 'BGTaskScheduler|\.backgroundTask\(\.appRefresh|toutes les dix minutes' apps/ios/Sources apps/ios/project.yml
+      - name: Verify allowed and denied scope, stable opt-in, inbox and queue
+        run: |
+          swiftc -D ATLAS_DRAFT_SYNC_UPLOADS apps/ios/Sources/AtlasSyncSource.swift apps/ios/Sources/AtlasCopyUpdate.swift apps/ios/Sources/AtlasWriteIntent.swift apps/ios/Sources/AtlasWriteEnvelope.swift apps/ios/Sources/AtlasPendingQueue.swift apps/ios/Sources/AtlasMobileWriteCapability.swift apps/ios/Sources/AtlasMobileInboxTransport.swift apps/ios/Sources/Snapshot.swift apps/ios/tests/write-queue/verify-integration.swift -o "$RUNNER_TEMP/paired-recovery"
+          "$RUNNER_TEMP/paired-recovery"
+      - name: Verify same-name encrypted replacement and timestamp monotonicity
+        run: |
+          python apps/ios/tests/test_export.py
+          python apps/ios/export_atlas.py --demo --output "$RUNNER_TEMP/Atlas-Demo.atlasenc"
+          python apps/ios/tests/test_export.py --encrypted-fixture "$RUNNER_TEMP/Atlas-V2.atlasenc"
+          swiftc -D ATLAS_DRAFT_SYNC_UPLOADS apps/ios/Sources/AtlasSyncSource.swift apps/ios/Sources/AtlasWriteIntent.swift apps/ios/Sources/AtlasWriteEnvelope.swift apps/ios/Sources/AtlasMobileWriteCapability.swift apps/ios/Sources/AtlasScope.swift apps/ios/Sources/AtlasCopyUpdate.swift apps/ios/Sources/AtlasChartMath.swift apps/ios/Sources/Snapshot.swift apps/ios/tests/main.swift -o "$RUNNER_TEMP/atlas-envelope"
+          "$RUNNER_TEMP/atlas-envelope" "$RUNNER_TEMP/Atlas-Demo.atlasenc" "$RUNNER_TEMP/Atlas-V2.atlasenc"
+      - name: Verify local CSV parser and protections
+        run: |
+          swiftc apps/ios/Sources/AtlasLocalCSV.swift apps/ios/tests/local-csv/VerifyCSV.swift -o "$RUNNER_TEMP/atlas-csv-check"
+          "$RUNNER_TEMP/atlas-csv-check"
+      - name: Verify raw and workbook-shaped budget import with synthetic records
+        run: |
+          swiftc apps/ios/Sources/AtlasLocalCSV.swift apps/ios/Sources/AtlasBankCSV.swift apps/ios/tests/local-csv/VerifyBankCSV.swift -o "$RUNNER_TEMP/atlas-bank-check"
+          "$RUNNER_TEMP/atlas-bank-check"
+      - name: Verify the privacy-safe rejection projection
+        run: |
+          swiftc apps/ios/Sources/AtlasRejectionSummary.swift apps/ios/tests/write-queue/verify-rejection-summary.swift -o "$RUNNER_TEMP/receipt-summary-test"
+          "$RUNNER_TEMP/receipt-summary-test"
+      - name: Verify public market quote parsing and source currency
+        run: |
+          swiftc apps/ios/Sources/AtlasMarketSearch.swift apps/ios/tests/local-csv/VerifyMarketSearch.swift -o "$RUNNER_TEMP/atlas-market-check"
+          "$RUNNER_TEMP/atlas-market-check"
+      - name: Verify large import envelopes remain bounded and authenticated
+        run: |
+          swiftc apps/ios/Sources/AtlasLargeImport.swift apps/ios/Sources/AtlasWriteIntent.swift apps/ios/Sources/AtlasWriteEnvelope.swift apps/ios/tests/local-csv/VerifyLargeImport.swift -o "$RUNNER_TEMP/atlas-large-check"
+          "$RUNNER_TEMP/atlas-large-check"
+      - name: Compile physical device build with paired uploads enabled, no package
+        working-directory: apps/ios
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+          xcodebuild -project AtlasMobile.xcodeproj -scheme AtlasMobile -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/recovery-device" CODE_SIGNING_ALLOWED=NO 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=ATLAS_DRAFT_SYNC_UPLOADS' build > "$RUNNER_TEMP/recovery-device.txt" 2>&1 || { tail -100 "$RUNNER_TEMP/recovery-device.txt"; exit 1; }
+      - name: Exercise signed simulator with paired code, no upload or package
+        working-directory: apps/ios
+        run: |
+          cp "$RUNNER_TEMP/Atlas-V2.atlasenc" Sources/AtlasUITest.atlasenc
+          xcodegen generate
+          DEVICE="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; models=[x for k in sorted(d,reverse=True) for x in d[k] if x["name"].startswith("iPhone")]; pref=next((x for x in models if x["name"] in ("iPhone 17","iPhone 16")),models[0]); print(pref["udid"])')"
+          xcrun simctl boot "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcodebuild test -project AtlasMobile.xcodeproj -scheme AtlasMobile -destination "id=$DEVICE" -only-testing:AtlasMobileUITests/AtlasLocalJournalUITests -only-testing:AtlasMobileUITests/AtlasPublicQuotesUITests -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/recovery-sim" CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG ATLAS_DRAFT_SYNC_UPLOADS' > "$RUNNER_TEMP/recovery-sim.txt" 2>&1 || { tail -125 "$RUNNER_TEMP/recovery-sim.txt"; exit 1; }
+          tail -30 "$RUNNER_TEMP/recovery-sim.txt"
+      - name: Package the exact tested device app after simulator verification
+        run: |
+          APP="$RUNNER_TEMP/recovery-device/Build/Products/Release-iphoneos/AtlasMobile.app"
+          test -d "$APP"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Info.plist")" = 0.0.12
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")" = com.atlasportfolio.mobile
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$APP/Info.plist")" = 12
+          file "$APP/AtlasMobile" | grep arm64
+          test ! -f "$APP/AtlasUITest.atlasenc"
+          ! /usr/libexec/PlistBuddy -c 'Print BGTaskSchedulerPermittedIdentifiers' "$APP/Info.plist"
+          ! /usr/libexec/PlistBuddy -c 'Print UIBackgroundModes' "$APP/Info.plist"
+          mkdir -p "$RUNNER_TEMP/final-ipa/Payload" "$RUNNER_TEMP/atlas-final-ios"
+          ditto "$APP" "$RUNNER_TEMP/final-ipa/Payload/AtlasMobile.app"
+          (cd "$RUNNER_TEMP/final-ipa"; zip -qr "$RUNNER_TEMP/atlas-final-ios/Atlas-iOS-0.0.12.ipa" Payload)
+          (cd "$RUNNER_TEMP/atlas-final-ios"; unzip -t Atlas-iOS-0.0.12.ipa; shasum -a 256 Atlas-iOS-0.0.12.ipa > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Atlas-iPhone-0.0.12
+          path: ${{ runner.temp }}/atlas-final-ios
+          retention-days: 7
+          if-no-files-found: error
