@@ -63,7 +63,7 @@ struct AtlasMarketTaskSheet: View {
             do{
                 try await submit(.requestMarketUpdate(["kind":.text(kind)]))
                 queued[kind]=Int64(Date().timeIntervalSince1970)
-            }catch{error=error.localizedDescription}
+            }catch{self.error=error.localizedDescription}
         }
     }
 }
