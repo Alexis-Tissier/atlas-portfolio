@@ -19,9 +19,11 @@ import SwiftUI
     }
 
     #if DEBUG && targetEnvironment(simulator)
-    static var testing: Bool { ProcessInfo.processInfo.arguments.contains("--atlas-public-quotes-test") }
+    static var testingHome: Bool { ProcessInfo.processInfo.arguments.contains("--atlas-home-quotes-test") }
+    static var testing: Bool { testingHome || ProcessInfo.processInfo.arguments.contains("--atlas-public-quotes-test") }
     static var testSnapshot: AtlasSnapshot {
         let demo = AtlasSnapshot.demo
+        if testingHome { return homeQuoteTestSnapshot }
         let p = AtlasPosition(id: "fixture", account: demo.accounts[0].id, name: "Action synthétique",
                               ticker: "FICT.PA", quantity: 3, price: 42, average: 40,
                               security: "fixture-security", currency: "EUR", assetClass: "Actions")
@@ -30,13 +32,23 @@ import SwiftUI
             extras: .init(assets: [], trades: [], closed: [], accountHistory: [:], performance: [:],
                           quoteSymbols: ["fixture-security": "FICT.PA"]))
     }
+    static var homeQuoteTestSnapshot: AtlasSnapshot {
+        let pea = AtlasAccount(id:"q-pea", name:"PEA fixture", kind:"pea", cash:100, included:true)
+        let life = AtlasAccount(id:"q-av", name:"Assurance vie fixture", kind:"assurance_vie", cash:20, included:false)
+        let p1 = AtlasPosition(id:"q1", account:pea.id, name:"ETF coté", ticker:"FICT.PA",
+            quantity:2, price:50, average:40, security:"q-symbol", currency:"EUR")
+        let p2 = AtlasPosition(id:"q2", account:life.id, name:"ETF coté", ticker:"FICT.PA",
+            quantity:1, price:50, average:40, security:"q-symbol", currency:"EUR")
+        let euros = AtlasPosition(id:"q3", account:life.id, name:"Fonds euros", ticker:"FOND-EUROS",
+            quantity:1, price:40, average:40, security:"q-other", currency:"EUR")
+        return .init(version:2, created:"2026-12-11T00:00:00Z", accounts:[pea,life], positions:[p1,p2,euros],
+            history:[], movements:[], extras:.init(assets:[], trades:[], closed:[], accountHistory:[:],
+            performance:[:], quoteSymbols:["q-symbol":"FICT.PA"]))
+    }
     #endif
 
     static func symbol(for p: AtlasPosition, in snapshot: AtlasSnapshot) -> String? {
-        guard p.currency == "EUR", let security = p.security,
-              let exported = snapshot.extras?.quoteSymbols[security]?.uppercased(),
-              AtlasMarketSearch.validTicker(exported) else { return nil }
-        return exported
+        AtlasAccountQuoteProjection.symbol(for: p, in: snapshot)
     }
     func price(for p: AtlasPosition, in snapshot: AtlasSnapshot) -> AtlasLocalPrice? {
         guard let symbol = Self.symbol(for: p, in: snapshot), let quote = quotes[symbol] else { return nil }
@@ -54,9 +66,10 @@ import SwiftUI
         #if DEBUG && targetEnvironment(simulator)
         if Self.testing {
             let offline = ProcessInfo.processInfo.arguments.contains("--atlas-public-quotes-offline")
+            let price = Self.testingHome ? 55.0 : 71.31
             result = await store.refresh(symbols: symbols, manual: manual) { symbol in
                 guard !offline && symbol == "FICT.PA" else { throw AtlasMarketSearch.Failure.reply }
-                return AtlasPublicQuote(symbol: symbol, currency: "EUR", price: 71.31, marketTime: Date(timeIntervalSince1970: 1_755_600_000))
+                return AtlasPublicQuote(symbol: symbol, currency: "EUR", price: price, marketTime: Date(timeIntervalSince1970: 1_755_600_000))
             }
         } else {
             result = await store.refresh(symbols: symbols, manual: manual)
