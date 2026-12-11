@@ -24,7 +24,7 @@ def sample():
         history=[dict(date="2026-01-01",value=1100.0),dict(date="2026-01-10",value=1200.0)],
         movements=[dict(id="demo-movement",date="2026-01-10",merchant="Courses fictives",amountCents=-2500,category="Courses",nature="Variable")])
 
-def snapshot_from(path):
+def snapshot_from(path, extend_extras=None):
     if not path.is_file(): raise FileNotFoundError(path)
     # SQLite's backup API reads a coherent snapshot including committed WAL data.
     src=sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True,timeout=10)
@@ -52,7 +52,10 @@ def snapshot_from(path):
                     category,nature,review=classify(o,b)
                     movements.append(dict(id=o["id"],date=o["date"],merchant=o["merchant"],amountCents=o["amountCents"],category=category,nature=nature,account=o.get("account",""),review=review))
         now=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00","Z")
-        return dict(version=2,created=now,accounts=accounts,positions=positions,history=history,movements=movements,extras=extras(db,accounts,positions,history,now))
+        extra = extras(db,accounts,positions,history,now)
+        if extend_extras:
+            extend_extras(db, extra)
+        return dict(version=2,created=now,accounts=accounts,positions=positions,history=history,movements=movements,extras=extra)
     finally:
         src.close();db.close()
 

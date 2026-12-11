@@ -14,6 +14,7 @@ import tempfile
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.exceptions import InvalidTag
 from export_atlas import MAGIC, MAX, encrypt, snapshot_from
+from sidecar_hooks import extend_snapshot, prepare_changes
 
 FILENAME = "Atlas-Perso.atlasenc"
 
@@ -88,6 +89,13 @@ def require_same_phrase(folder, phrase):
 
 
 def perform(action, db, config, request, protector=dpapi, publisher=publish, match=require_same_phrase):
+    if action == "pull":
+        if not config.is_file():
+            return {"paired": False}
+        return prepare_changes(db, config, protector, cursor=request.get("cursor"))
+    if action == "publish_v2":
+        publisher = lambda path, folder, phrase: publish(
+            path, folder, phrase, snapshot=lambda path: snapshot_from(path, extend_snapshot))
     if action == "disable":
         config.unlink(missing_ok=True)
         return {"enabled": False}
@@ -113,12 +121,13 @@ def perform(action, db, config, request, protector=dpapi, publisher=publish, mat
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("configure", "publish", "disable"))
+    parser.add_argument("action", choices=("configure", "publish", "publish_v2", "pull", "disable"))
     parser.add_argument("--db", type=Path, required=True)
     parser.add_argument("--config", type=Path, required=True)
     args = parser.parse_args()
     try:
-        request = json.loads(sys.stdin.buffer.readline(8192)) if args.action == "configure" else {}
+        raw = sys.stdin.buffer.readline(8192) if args.action in ("configure", "pull") else b""
+        request = json.loads(raw or b"{}")
         print(json.dumps(perform(args.action, args.db, args.config, request), ensure_ascii=True))
     except InvalidTag:
         print(json.dumps({"error": "Cette phrase ne déverrouille pas le fichier iCloud existant. Rien n’a été remplacé."}))

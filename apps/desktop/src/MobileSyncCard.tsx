@@ -5,6 +5,8 @@ import type { FormEvent } from "react";
 interface SyncStatus {
   supported: boolean;
   enabled: boolean;
+  pairingSupported: boolean;
+  paired: boolean;
   folder: string;
   lastPublished: string | null;
   error: string | null;
@@ -59,6 +61,17 @@ export default function MobileSyncCard() {
     finally { setBusy(false); }
   }
 
+  async function setPairing(enabled: boolean) {
+    setBusy(true);
+    setError(null);
+    try {
+      const updated=await invoke<SyncStatus>("atlas_mobile_pairing",{enabled});
+      setStatus(updated);
+      setError(updated.error);
+    } catch { setError("Impossible de modifier l’autorisation d’écriture."); }
+    finally { setBusy(false); }
+  }
+
   return (
     <article className="card settings-v2-card" style={{ marginTop: 16 }}>
       <div className="card-header">
@@ -90,6 +103,15 @@ export default function MobileSyncCard() {
         <>
           <p className="muted" style={{ overflowWrap: "anywhere" }}>{status.folder}\Atlas-Perso.atlasenc</p>
           <p className="muted">Dernier export local : {status.lastPublished ? new Date(status.lastPublished).toLocaleString("fr-FR") : "en attente"}</p>
+          {status.pairingSupported && (
+            <div className="settings-v2-note">
+              <strong>Écriture depuis l’iPhone · essai</strong>
+              <small>Autorise seulement les nouvelles saisies authentifiées de ton iPhone. La base du PC reste la référence.</small>
+              <button className="secondary-action" type="button" disabled={busy} onClick={() => void setPairing(!status.paired)}>
+                {status.paired ? "Mettre l’écriture en pause" : "Autoriser l’écriture depuis l’iPhone"}
+              </button>
+            </div>
+          )}
           <div className="settings-v2-actions">
             <button className="secondary-action" type="button" disabled={busy} onClick={() => void run(true)}>Désactiver</button>
             <button className="secondary-action" type="button" disabled={busy} onClick={() => {setFolder(status.folder); setEditing(true);}}>Modifier</button>

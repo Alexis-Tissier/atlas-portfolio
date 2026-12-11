@@ -1,6 +1,9 @@
 mod mobile_sync;
-#[path = "../../../../packages/mobile-inbox-draft/desktop_guards.rs"]
-mod mobile_desktop_guards;
+#[path = "../../../../packages/mobile-inbox-draft/mobile_inbox.rs"]
+mod mobile_inbox;
+#[path = "../../../../packages/mobile-inbox-draft/mobile_inbox_bridge.rs"]
+mod mobile_inbox_bridge;
+use mobile_inbox::desktop_guards as mobile_desktop_guards;
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -5675,6 +5678,7 @@ pub fn run() {
             mobile_sync::atlas_mobile_sync_status,
             mobile_sync::atlas_mobile_sync_configure,
             mobile_sync::atlas_mobile_sync_run,
+            mobile_sync::atlas_mobile_pairing,
             get_accounts,
             create_account,
             update_account,

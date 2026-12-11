@@ -5,6 +5,8 @@ use serde::Serialize;
 pub struct SyncStatus {
     supported: bool,
     enabled: bool,
+    pairing_supported: bool,
+    paired: bool,
     folder: String,
     last_published: Option<String>,
     error: Option<String>,
@@ -13,9 +15,11 @@ pub struct SyncStatus {
 #[cfg(windows)]
 mod platform {
     use super::*;
-    use rusqlite::{Connection, OpenFlags};
+    use rusqlite::{Connection, OpenFlags, OptionalExtension};
+    use crate::{mobile_inbox::{ingest, register_dataset, Envelope}, mobile_inbox_bridge,
+        mobile_desktop_guards::ReadSchedule};
     use serde_json::{json, Value};
-    use std::{io::Write, os::windows::process::CommandExt, path::{Path, PathBuf},
+    use std::{io::{Read, Write}, os::windows::process::CommandExt, path::{Path, PathBuf},
         process::{Command, Stdio}, sync::Mutex, thread, time::{Duration, Instant}};
     use tauri::{path::BaseDirectory, Manager};
 
@@ -26,6 +30,78 @@ mod platform {
 
     static ACTION: Mutex<()> = Mutex::new(());
     static STATE: Mutex<Option<SyncStatus>> = Mutex::new(None);
+    static INBOX_CURSOR: Mutex<Option<String>> = Mutex::new(None);
+    const MAX_HELPER_RESPONSE: u64 = 3_200_000;
+    fn pairing_supported() -> bool { matches!(option_env!("ATLAS_DRAFT_SYNC_UPLOADS"), Some("1")) }
+    fn marker() -> Result<PathBuf, String> {
+        Ok(crate::application_data_directory()?.join("mobile-sync-writing-enabled"))
+    }
+    fn main_exe(app:&tauri::AppHandle) -> Result<PathBuf,String> {
+        app.path().resolve("resources/atlas-sync.exe",BaseDirectory::Resource)
+            .map_err(|_| "L’outil d’export n’a pas été trouvé.".into())
+    }
+    fn forget_pairing() -> Result<(), String> {
+        let path=marker()?;
+        match std::fs::remove_file(path) {
+            Ok(())=>{},
+            Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{},
+            Err(_)=>return Err("Impossible de désactiver les écritures.".into()),
+        }
+        *INBOX_CURSOR.lock().map_err(|_|"Synchronisation indisponible.")?=None;
+        Ok(())
+    }
+    pub fn pairing(app:&tauri::AppHandle, enabled:bool) -> Result<SyncStatus,String> {
+        if !pairing_supported(){return Err("La saisie iPhone n’est pas incluse dans cette version.".into());}
+        let mut current=status()?;
+        if enabled && !current.enabled {return Err("Active d’abord la copie chiffrée.".into());}
+        {
+            let _guard=ACTION.lock().map_err(|_|"Synchronisation indisponible.")?;
+            if !enabled {
+                forget_pairing()?;
+            } else {
+                let db=crate::open_database()?;
+                let known=db.query_row(
+                    "SELECT dataset_id FROM mobile_sync_identity WHERE singleton=1",[],|row|row.get::<_,String>(0))
+                    .optional().ok().flatten();
+                let dataset=if let Some(d)=known {d} else {
+                    db.query_row("SELECT lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' ||
+                      substr(hex(randomblob(2)),2) || '-8' || substr(hex(randomblob(2)),2) || '-' || hex(randomblob(6)))",[],|r|r.get(0))
+                        .map_err(|_|"Impossible de créer l’identifiant de synchronisation.")?
+                };
+                register_dataset(&db,&dataset)?;
+                std::fs::write(marker()?,b"1").map_err(|_|"Impossible d’activer l’écriture.")?;
+            }
+            current.paired=enabled;
+            current.error=None;
+            *STATE.lock().map_err(|_|"Synchronisation indisponible.")?=Some(current);
+        }
+        call(app,"publish",None)
+    }
+
+    fn pull(app:&tauri::AppHandle) -> Result<(),String> {
+        let _guard=ACTION.lock().map_err(|_|"Synchronisation indisponible.")?;
+        let current=status()?;
+        if !current.enabled || !current.paired {return Ok(());}
+        let db_path=crate::database_path()?;
+        let config=config()?;
+        let exe=main_exe(app)?;
+        let mut db=crate::open_database()?;
+        let mut cursor=INBOX_CURSOR.lock().map_err(|_|"Synchronisation indisponible.")?;
+        // Bound each pass even if iCloud contains many files. Next pass resumes at cursor.
+        for _ in 0..4 {
+            let response=launch(&exe,&db_path,&config,"pull",Some(json!({"cursor":cursor.as_deref()})))?;
+            if response["paired"].as_bool()!=Some(true) {break;}
+            let packets=response["packets"].as_array().filter(|x|x.len()<=8).ok_or("Lot iPhone invalide.")?;
+            for packet in packets {
+                let Ok(envelope)=serde_json::from_value::<Envelope>(packet.clone()) else {continue;};
+                // Domain conflicts and rejections are persisted atomically as receipts.
+                let _ = ingest(&mut db,&envelope,mobile_inbox_bridge::apply);
+            }
+            *cursor=response["cursor"].as_str().map(str::to_string);
+            if cursor.is_none(){break;}
+        }
+        Ok(())
+    }
 
     fn config() -> Result<PathBuf, String> {
         Ok(crate::application_data_directory()?.join("mobile-sync.json"))
@@ -41,8 +117,9 @@ mod platform {
                 .unwrap_or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from)
                     .map(|p| p.join("iCloudDrive").join("Perso").to_string_lossy().into_owned())
                     .unwrap_or_default());
-            SyncStatus { supported: true, enabled: config.is_file(), folder,
-                last_published: None, error: None }
+            let supported=pairing_supported();
+            SyncStatus { supported: true, enabled: config.is_file(), folder, pairing_supported: supported,
+                paired: supported && marker().is_ok_and(|p|p.is_file()), last_published: None, error: None }
         };
         Ok(STATE.lock().map_err(|_| "Synchronisation indisponible.")?
             .get_or_insert_with(initial).clone())
@@ -53,11 +130,11 @@ mod platform {
         let config = config()?;
         if action == "publish" && !config.is_file() { return status(); }
 
-        let exe = app.path().resolve("resources/atlas-sync.exe", BaseDirectory::Resource)
-            .map_err(|_| "L’outil d’export n’a pas été trouvé.")?;
+        let exe = main_exe(app)?;
         let db = crate::database_path()?;
-        let result = launch(&exe, &db, &config, action, body);
         let mut next = status()?;
+        let kind=if action=="publish" && next.paired { "publish_v2" } else { action };
+        let result = launch(&exe, &db, &config, kind, body);
         match result {
             Ok(reply) => {
                 if let Some(message) = reply["error"].as_str() {
@@ -68,6 +145,11 @@ mod platform {
                     if let Some(folder) = reply["folder"].as_str() { next.folder = folder.into(); }
                     if let Some(date) = reply["lastPublished"].as_str() {
                         next.last_published = Some(date.into());
+                    }
+                    if !next.enabled || action=="configure" {
+                        // A new folder/key must be authorised for writes again.
+                        forget_pairing()?;
+                        next.paired=false;
                     }
                     if !next.enabled { next.last_published = None; }
                 }
@@ -93,6 +175,12 @@ mod platform {
                 }
             }
         }
+        let stdout=child.stdout.take().ok_or_else(||fallback.to_string())?;
+        let reader=thread::spawn(move || {
+            let mut raw=Vec::new();
+            stdout.take(MAX_HELPER_RESPONSE+1).read_to_end(&mut raw)?;
+            Ok::<_,std::io::Error>(raw)
+        });
         let deadline = Instant::now() + Duration::from_secs(60);
         let success = loop {
             match child.try_wait() {
@@ -102,8 +190,9 @@ mod platform {
             }
         };
         if !success { return Err(fallback.into()); }
-        let output = child.wait_with_output().map_err(|_| fallback.to_string())?;
-        serde_json::from_slice(&output.stdout).map_err(|_| fallback.into())
+        let output=reader.join().map_err(|_|fallback.to_string())?.map_err(|_|fallback.to_string())?;
+        if output.len() as u64>MAX_HELPER_RESPONSE{return Err(fallback.into());}
+        serde_json::from_slice(&output).map_err(|_| fallback.into())
     }
 
     pub fn configure(app: &tauri::AppHandle, folder: String, phrase: String) -> Result<SyncStatus, String> {
@@ -118,10 +207,14 @@ mod platform {
             let mut due_periodic = Instant::now();
             let mut retry_at = Instant::now();
             let mut was_enabled = false;
+            let tick_origin=Instant::now();
+            let mut reads=None::<ReadSchedule>;
+            let mut previous_publication=None::<String>;
             loop {
                 thread::sleep(Duration::from_secs(1));
                 let Ok(current) = status() else { continue; };
                 if !current.enabled {
+                    reads=None;
                     observer = None;
                     last_version = None;
                     was_enabled = false;
@@ -136,6 +229,17 @@ mod platform {
                     due_change = None;
                     retry_at = now;
                 }
+                let seconds=tick_origin.elapsed().as_secs();
+                if current.paired {
+                    let schedule=reads.get_or_insert_with(||ReadSchedule::starting(seconds));
+                    if previous_publication!=current.last_published && current.last_published.is_some() {
+                        schedule.published(seconds);
+                    }
+                    if schedule.take_due(seconds) {
+                        let _=pull(&app);
+                    }
+                } else { reads=None; }
+                previous_publication=current.last_published;
                 if observer.is_none() {
                     observer = crate::database_path().ok().and_then(|p|
                         Connection::open_with_flags(p, OpenFlags::SQLITE_OPEN_READ_ONLY).ok());
@@ -194,4 +298,13 @@ pub async fn atlas_mobile_sync_run(app: tauri::AppHandle, disable: bool) -> Resu
         .await.map_err(|_| "Synchronisation indisponible.".to_string())?;
     #[cfg(not(windows))]
     { let _ = (app, disable); Err("Synchronisation iCloud disponible sous Windows.".into()) }
+}
+
+#[tauri::command]
+pub async fn atlas_mobile_pairing(app: tauri::AppHandle, enabled: bool) -> Result<SyncStatus,String> {
+    #[cfg(windows)]
+    return tauri::async_runtime::spawn_blocking(move ||platform::pairing(&app,enabled))
+        .await.map_err(|_|"Synchronisation indisponible.".to_string())?;
+    #[cfg(not(windows))]
+    { let _=(app,enabled); Err("Synchronisation iCloud disponible sous Windows.".into()) }
 }

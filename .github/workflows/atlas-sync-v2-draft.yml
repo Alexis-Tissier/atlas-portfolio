@@ -19,21 +19,31 @@ jobs:
 
   atlas-domain:
     runs-on: windows-latest
+    env:
+      ATLAS_DRAFT_SYNC_UPLOADS: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/src-tauri -> target
       - run: python -m pip install cryptography==45.0.7 pyinstaller==6.15.0
-      - run: python -m PyInstaller --clean --noconfirm --onefile --name atlas-sync --distpath apps/desktop/src-tauri/resources apps/desktop/mobile-sync/atlas_sync.py
+      - run: python -m PyInstaller --clean --noconfirm --onefile --name atlas-sync --paths packages/mobile-inbox-draft --distpath apps/desktop/src-tauri/resources apps/desktop/mobile-sync/atlas_sync.py
       - shell: pwsh
         run: |
-          Copy-Item packages/mobile-inbox-draft/mobile_inbox.rs apps/desktop/src-tauri/src/mobile_inbox.rs
-          Copy-Item packages/mobile-inbox-draft/desktop_guards.rs apps/desktop/src-tauri/src/desktop_guards.rs
-          Copy-Item packages/mobile-inbox-draft/mobile_inbox_bridge.rs apps/desktop/src-tauri/src/mobile_inbox_bridge.rs
-          Add-Content apps/desktop/src-tauri/src/lib.rs "`n#[cfg(test)]`nmod mobile_inbox;`n#[cfg(test)]`nmod mobile_inbox_bridge;"
-          cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib mobile_inbox
+          $env:ATLAS_SYNC_EXE = (Resolve-Path apps/desktop/src-tauri/resources/atlas-sync.exe).Path
+          $env:PYTHONPATH = (Resolve-Path packages/mobile-inbox-draft).Path
+          python -m unittest discover -s apps/desktop/mobile-sync -p 'test_*.py'
+      - run: npm ci
+        working-directory: apps/desktop
+      - run: npm run check
+        working-directory: apps/desktop
+      - run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib
