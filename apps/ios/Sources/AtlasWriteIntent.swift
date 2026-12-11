@@ -40,13 +40,25 @@ struct AtlasNewBudgetOperation: Codable, Equatable {
     let note: String?
 }
 
-enum AtlasWriteIntent: Encodable, Equatable {
+enum AtlasWriteIntent: Codable, Equatable {
     case account(AtlasNewAccount)
     case cash(AtlasNewCash)
     case trade(AtlasNewTrade)
     case budget(AtlasNewBudgetOperation)
 
     enum Key: CodingKey { case type, payload }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Key.self)
+        let type = try c.decode(String.self, forKey: .type)
+        switch type {
+        case "create_account": self = .account(try c.decode(AtlasNewAccount.self, forKey: .payload))
+        case "create_cash_transaction": self = .cash(try c.decode(AtlasNewCash.self, forKey: .payload))
+        case "create_trade_transaction": self = .trade(try c.decode(AtlasNewTrade.self, forKey: .payload))
+        case "create_budget_operation": self = .budget(try c.decode(AtlasNewBudgetOperation.self, forKey: .payload))
+        default: throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "Unknown Atlas write intent")
+        }
+    }
 
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: Key.self)
