@@ -24,6 +24,12 @@ def setup(root: Path):
     try:
         conn.execute("PRAGMA journal_mode=WAL")
         fixture(conn)
+        # The export-only sample predates the full desktop budget envelope.
+        raw = json.loads(conn.execute("SELECT payload FROM budget_state WHERE id=1").fetchone()[0])
+        budget = {"version":1,"operations":[],"rules":[],"merchants":[],"categories":["Courses"],"imports":[]}
+        budget.update(raw)
+        conn.execute("UPDATE budget_state SET payload=? WHERE id=1",(json.dumps(budget),))
+        conn.commit()
     finally:
         conn.close()
     packet = {
