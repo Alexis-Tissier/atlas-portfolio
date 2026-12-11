@@ -646,6 +646,7 @@ struct AtlasBudget: View {
     var editRecords: [String: AtlasBudgetEditRecord] = [:]
     var conflicts: [String: AtlasBudgetConflict] = [:]
     var submitBudgetEdit: ((AtlasWriteIntent) async throws -> Void)? = nil
+    var keepPCForBudget: ((String, AtlasBudgetConflict) async throws -> Void)? = nil
     @Environment(\.scenePhase) private var phase
     @State private var activeEdit: AtlasMovement?
 
@@ -748,7 +749,8 @@ struct AtlasBudget: View {
             .sheet(item: $activeEdit) { row in
                 if let record = editRecords[row.id], let submitBudgetEdit {
                     AtlasBudgetEditSheet(movement: row, record: record, conflict: conflicts[row.id],
-                        categories: snapshot.movements.map(\.category), hidden: hidden, submit: submitBudgetEdit)
+                        categories: snapshot.movements.map(\.category), hidden: hidden, submit: submitBudgetEdit,
+                        keepPC: keepPCForBudget.map { handle in { try await handle(row.id, $0) } })
                         .overlay { if phase != .active { AtlasBackground().ignoresSafeArea() } }
                 }
             }
