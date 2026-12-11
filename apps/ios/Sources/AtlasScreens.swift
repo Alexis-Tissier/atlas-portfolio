@@ -677,6 +677,7 @@ struct AtlasBudget: View {
     var conflicts: [String: AtlasBudgetConflict] = [:]
     var submitBudgetEdit: ((AtlasWriteIntent) async throws -> Void)? = nil
     var keepPCForBudget: ((String, AtlasBudgetConflict) async throws -> Void)? = nil
+    var onSettings: (() -> Void)? = nil
     @Environment(\.scenePhase) private var phase
     @State private var activeEdit: AtlasMovement?
 
@@ -771,6 +772,10 @@ struct AtlasBudget: View {
             }
             Section("Opérations") {
                 Toggle("À vérifier (\(reviewCount))", isOn: $onlyReview)
+                if let onSettings {
+                    Button(action: onSettings) { Label("Règles et catégories", systemImage: "slider.horizontal.3") }
+                        .accessibilityIdentifier("atlasBudgetSettings")
+                }
                 ForEach(items.filter { !onlyReview || ($0.review ?? ($0.category == "À vérifier")) }) { m in
                     budgetOperationRow(m)
                 }
