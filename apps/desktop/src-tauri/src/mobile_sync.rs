@@ -263,6 +263,38 @@ mod platform {
             }
         });
     }
+
+    #[cfg(test)]
+    #[test]
+    fn paired_cross_runtime_fixture() {
+        let (Some(root),Some(exe))=(std::env::var_os("ATLAS_SYNC_TEST_ROOT"),std::env::var_os("ATLAS_SYNC_EXE")) else {return;};
+        let root=PathBuf::from(root);
+        let exe=PathBuf::from(exe);
+        let folder=root.join("iCloudDrive").join("Perso");
+        let prefs=root.join("mobile-sync.json");
+        let path=root.join("atlas.sqlite");
+        let mut db=Connection::open(&path).unwrap();
+        register_dataset(&db,"11111111-1111-4111-8111-111111111111").unwrap();
+        let reply=launch(&exe,&path,&prefs,"configure",Some(json!({
+            "folder":folder,"phrase":"atlas synthetic round-trip passphrase"
+        }))).unwrap();
+        assert_eq!(reply["enabled"],true, "{reply:?}");
+        let inputs=launch(&exe,&path,&prefs,"pull",Some(json!({"cursor":null}))).unwrap();
+        assert_eq!(inputs["paired"],true,"{inputs:?}");
+        let packet:Envelope=serde_json::from_value(inputs["packets"][0].clone()).unwrap();
+        assert!(matches!(ingest(&mut db,&packet,mobile_inbox_bridge::apply).unwrap(),
+            crate::mobile_inbox::Ingest::Complete{receipt:crate::mobile_inbox::Receipt::Applied{..},duplicate:false,..}));
+        // Recreate the connection to exercise repeated file delivery after restart.
+        drop(db);
+        let mut db=Connection::open(&path).unwrap();
+        assert!(matches!(ingest(&mut db,&packet,mobile_inbox_bridge::apply).unwrap(),
+            crate::mobile_inbox::Ingest::Complete{duplicate:true,..}));
+        drop(db);
+        let after=launch(&exe,&path,&prefs,"pull",Some(json!({"cursor":null}))).unwrap();
+        assert_eq!(after["packets"],json!([]),"{after:?}");
+        let exported=launch(&exe,&path,&prefs,"publish_v2",None).unwrap();
+        assert_eq!(exported["enabled"],true,"{exported:?}");
+    }
 }
 
 pub fn start(app: tauri::AppHandle) {

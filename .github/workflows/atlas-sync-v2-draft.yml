@@ -46,4 +46,13 @@ jobs:
         working-directory: apps/desktop
       - run: npm run check
         working-directory: apps/desktop
-      - run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib
+      - shell: pwsh
+        run: |
+          $env:ATLAS_SYNC_EXE = (Resolve-Path apps/desktop/src-tauri/resources/atlas-sync.exe).Path
+          $env:PYTHONPATH = (Resolve-Path apps/desktop/mobile-sync).Path
+          $env:ATLAS_SYNC_TEST_ROOT = Join-Path $env:RUNNER_TEMP ("atlas-sync-fixture-" + [guid]::NewGuid().ToString())
+          python packages/mobile-inbox-draft/paired_fixture.py setup $env:ATLAS_SYNC_TEST_ROOT
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python packages/mobile-inbox-draft/paired_fixture.py verify $env:ATLAS_SYNC_TEST_ROOT
