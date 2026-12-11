@@ -249,10 +249,10 @@ struct AtlasWriteSheet: View {
         Picker(title, selection: selection) {
             if let blank { Text(blank).tag("") }
             ForEach(options) { Text($0.label).tag($0.id) }
-        }
+        }.accessibilityIdentifier("atlasWritePicker-" + title)
     }
     private func decimalField(_ label: String, value: Binding<String>) -> some View {
-        TextField(label, text: value).keyboardType(.decimalPad)
+        TextField(label, text: value).keyboardType(.decimalPad).accessibilityIdentifier("atlasWriteValue-" + label)
     }
     private func save() {
         guard !sending, let value = draft else { return }
