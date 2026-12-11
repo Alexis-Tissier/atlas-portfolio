@@ -653,6 +653,7 @@ struct AtlasRoot: View {
             }
         case .assetCreate(let values):
             guard pairedCapability?.canEditAssets == true, AtlasAssetEditRecord.validCreate(values) else { throw AtlasQueueError.invalidEnvelope }
+        case .stageImportPart, .commitLargeImport: throw AtlasQueueError.invalidEnvelope
         case .requestMarketUpdate(let fields):
             guard pairedCapability?.canRequestMarketUpdate == true,fields.count==1,
                   let kind=fields["kind"]?.text,["quotes","history"].contains(kind),
@@ -677,15 +678,31 @@ struct AtlasRoot: View {
         default: break
         }
         let queue = try AtlasPendingQueue.appLocal()
-        let staged = try await queue.enqueue(intent, datasetId: pair.1.datasetId,
-                                             operationId: UUID().uuidString.lowercased(), phrase: sessionPhrase)
+        let phrase=sessionPhrase
+        var packets=[intent]
+        switch intent {
+        case .bankImport(let batch):
+            let bytes=try JSONEncoder().encode(batch).count
+            if batch.rows.count>100 || bytes>58_000 {
+                guard pair.1.canImportLarge else{throw AtlasQueueError.oversized}
+                packets=try AtlasLargeImport.plan(kind:"budget",payload:batch)
+            }
+        case .transactionImport(let batch):
+            let bytes=try JSONEncoder().encode(batch).count
+            if batch.rows.count>100 || bytes>58_000 {
+                guard pair.1.canImportLarge else{throw AtlasQueueError.oversized}
+                packets=try AtlasLargeImport.plan(kind:"transactions",payload:batch)
+            }
+        default: break
+        }
+        let uuids=packets.map{_ in UUID().uuidString.lowercased()}
+        let saved=try await queue.enqueueGroup(packets,datasetId:pair.1.datasetId,ids:uuids,phrase:phrase)
         // The form success means persisted on this iPhone, never received or applied on the PC.
-        writePendingCount += 1
+        if writePair?.2==pair.2 && writeBinding==pair.2 {writePendingCount+=saved.count}
         Task {
-            // Let the new intent go first; it should not wait behind older queued
-            // items. This task affects availability, not whether the form saved.
-            if phase == .active, writeBinding == pair.2, writePair?.2 == pair.2 {
-                try? await AtlasFileSync.shared.publishWriteIntent(staged, expected: pair.0)
+            for part in saved {
+                guard phase == .active, writeBinding == pair.2, writePair?.2 == pair.2 else { break }
+                try? await AtlasFileSync.shared.publishWriteIntent(part, expected: pair.0)
             }
             await flushDraftWrites()
         }

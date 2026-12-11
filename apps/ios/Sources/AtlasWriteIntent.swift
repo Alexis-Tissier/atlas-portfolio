@@ -251,7 +251,7 @@ struct AtlasMobileSecurity: Codable, Equatable, Identifiable {
 struct AtlasTransactionBatch: Codable, Equatable {
     let rows: [[String: AtlasRecordValue]]
     var valid: Bool {
-        guard (1...100).contains(rows.count), let payload = try? JSONEncoder().encode(self), payload.count <= 58_000 else { return false }
+        guard (1...2500).contains(rows.count), let payload = try? JSONEncoder().encode(self), payload.count <= 2_097_152 else { return false }
         let keys = Set(["date","transaction_type","account_id","from_account_id","to_account_id","security_id","quantity","price","amount","fees","note"])
         return rows.allSatisfy{row in
             Set(row.keys).isSubset(of: keys) && row["date"]?.text != nil && row["transaction_type"]?.text != nil
@@ -268,9 +268,9 @@ struct AtlasBankImportBatch: Codable, Equatable {
     let categories: [String]
     let internalDuplicates: Int
     var valid: Bool {
-        guard (1...100).contains(rows.count), rules.count<=100, merchants.count<=100, categories.count<=100,
+        guard (1...2500).contains(rows.count), rules.count<=100, merchants.count<=100, categories.count<=100,
               !name.isEmpty,!account.isEmpty,(0...1_000_000).contains(internalDuplicates),
-              let payload=try? JSONEncoder().encode(self),payload.count<=58_000 else {return false}
+              let payload=try? JSONEncoder().encode(self),payload.count<=2_097_152 else {return false}
         return rows.allSatisfy{row in row["date"]?.text != nil && row["merchant"]?.text != nil}
     }
 }
@@ -291,6 +291,8 @@ enum AtlasWriteIntent: Codable, Equatable {
     case configureBudgetLink([String:AtlasRecordValue])
     case applyBudgetLink([String:AtlasRecordValue])
     case requestMarketUpdate([String:AtlasRecordValue])
+    case stageImportPart([String:AtlasRecordValue])
+    case commitLargeImport([String:AtlasRecordValue])
 
     enum Key: CodingKey { case type, payload }
 
@@ -306,6 +308,8 @@ enum AtlasWriteIntent: Codable, Equatable {
             let raw = try c.decode(AtlasRecordPatch.self, forKey: .payload)
             if raw.collection == "budget" && raw.id != "budget-settings-v1" { self = .budgetPatch(try c.decode(AtlasBudgetPatch.self, forKey: .payload)) }
             else { self = .recordPatch(raw) }
+        case "stage_import_part": self = .stageImportPart(try c.decode([String:AtlasRecordValue].self, forKey:.payload))
+        case "commit_import": self = .commitLargeImport(try c.decode([String:AtlasRecordValue].self, forKey:.payload))
         case "request_market_update": self = .requestMarketUpdate(try c.decode([String:AtlasRecordValue].self, forKey:.payload))
         case "configure_budget_link": self = .configureBudgetLink(try c.decode([String:AtlasRecordValue].self, forKey:.payload))
         case "apply_budget_link": self = .applyBudgetLink(try c.decode([String:AtlasRecordValue].self, forKey:.payload))
@@ -339,6 +343,8 @@ enum AtlasWriteIntent: Codable, Equatable {
         case .recordReplace(let value): try write("replace_record", value)
         case .recordDelete(let value): try write("delete_record", value)
         case .assetCreate(let value): try write("create_asset", value)
+        case .stageImportPart(let value): try write("stage_import_part",value)
+        case .commitLargeImport(let value): try write("commit_import",value)
         case .requestMarketUpdate(let value): try write("request_market_update",value)
         case .configureBudgetLink(let value): try write("configure_budget_link",value)
         case .applyBudgetLink(let value): try write("apply_budget_link",value)

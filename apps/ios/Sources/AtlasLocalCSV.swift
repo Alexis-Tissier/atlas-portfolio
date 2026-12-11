@@ -174,11 +174,11 @@ struct AtlasLocalCSV {
             guard note.count <= 500 else { throw AtlasLocalCSVError.row(line,"note trop longue") }
             items.append(Item(line:line,date:date,kind:kind,account:account,from:from,to:to,security:security,
                               quantity:quantity,price:price,fees:fees,amount:amount,note:note.isEmpty ? nil : note))
-            guard items.count <= 100 else { throw AtlasLocalCSVError.size }
+            guard items.count <= 2500 else { throw AtlasLocalCSVError.size }
         }
         guard !items.isEmpty else { throw AtlasLocalCSVError.header }
         let issue = try JSONSerialization.data(withJSONObject:["rows":items.map(\.payload)])
-        guard issue.count <= 58_000 else { throw AtlasLocalCSVError.size }
+        guard issue.count <= 2_097_152 else { throw AtlasLocalCSVError.size }
         return items
     }
 

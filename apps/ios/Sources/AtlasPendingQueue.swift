@@ -27,6 +27,29 @@ actor AtlasPendingQueue {
 
     /// The caller must pass the same ID when retrying the same logical operation.
     /// If that ID already exists with different semantics the prior request is preserved.
+    func enqueueGroup(_ mutations:[AtlasWriteIntent],datasetId:String,ids:[String],phrase:String) throws -> [Pending] {
+        guard mutations.count==ids.count,(1...65).contains(ids.count),Set(ids).count==ids.count,
+              AtlasWriteEnvelope.uuid(datasetId),ids.allSatisfy(AtlasWriteEnvelope.uuid) else{throw AtlasQueueError.invalidEnvelope}
+        // All ids are generated once by the caller. Never clean up an old
+        // file if an unexpected identifier collision is observed.
+        let folder=root.appendingPathComponent(datasetId,isDirectory:true)
+        guard ids.allSatisfy({!files.fileExists(atPath:folder.appendingPathComponent($0+".atlase").path)}) else {
+            throw AtlasQueueError.invalidEnvelope
+        }
+        var written:[Pending]=[]
+        do {
+            // Commit is saved last. If Atlas is closed halfway through, an
+            // incomplete group has no financial effect on the Windows side.
+            for (id,m) in zip(ids,mutations) {
+                written.append(try enqueue(m,datasetId:datasetId,operationId:id,phrase:phrase))
+            }
+        } catch {
+            for entry in written{try? files.removeItem(at:folder.appendingPathComponent(entry.operationId+".atlase"))}
+            throw error
+        }
+        return written
+    }
+
     func enqueue(_ mutation: AtlasWriteIntent, datasetId: String, operationId: String,
                  after: String? = nil, phrase: String) throws -> Pending {
         guard AtlasWriteEnvelope.uuid(datasetId), AtlasWriteEnvelope.uuid(operationId) else {
