@@ -39,8 +39,16 @@ actor AtlasFileSync {
     static let interval: TimeInterval = 600
 
     enum Outcome: Equatable, Sendable {
-        case notConfigured, unchanged, staged, unavailable(String)
+        case notConfigured, unchanged, staged, downloading, unavailable(String)
     }
+
+    private(set) var sourceLastModified: Date?
+
+    func lastReadDate() -> Date? { sourceLastModified }
+
+    private func resetReadDate() { sourceLastModified = nil }
+
+
 
     private func dir() throws -> URL {
         let fm = FileManager.default
@@ -64,6 +72,7 @@ actor AtlasFileSync {
     func follow(_ source: AtlasSyncSource, accepted: Data? = nil) throws {
         guard AtlasSyncSource.valid(source.filename) else { throw AtlasSyncError.name }
         if self.source() != source {
+            resetReadDate()
             try? FileManager.default.removeItem(at: item("pending.atlasenc"))
             try? FileManager.default.removeItem(at: item("accepted.sha256"))
         }
@@ -72,6 +81,7 @@ actor AtlasFileSync {
     }
 
     func stop() {
+        resetReadDate()
         for name in ["source.json", "pending.atlasenc", "accepted.sha256"] {
             try? FileManager.default.removeItem(at: item(name))
         }
@@ -120,6 +130,7 @@ actor AtlasFileSync {
     #endif
 
     func check() -> Outcome {
+        resetReadDate()
         guard let source = source() else { return .notConfigured }
         do {
             try Task.checkCancellation()
@@ -130,6 +141,7 @@ actor AtlasFileSync {
             let url = source.folder ? root.appendingPathComponent(source.filename, isDirectory: false) : root
             let candidate = try Self.readEnvelope(url)
             try Task.checkCancellation()
+            sourceLastModified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
             let digest = Data(SHA256.hash(data: candidate))
             let accepted = try? Data(contentsOf: item("accepted.sha256"))
             if accepted == digest || loadCandidate() == candidate { return .unchanged }
@@ -137,6 +149,8 @@ actor AtlasFileSync {
             return .staged
         } catch is CancellationError {
             return .unchanged
+        } catch AtlasSyncError.downloading {
+            return .downloading
         } catch let error as AtlasSyncError {
             return .unavailable(error.localizedDescription)
         } catch {

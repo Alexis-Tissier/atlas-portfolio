@@ -1,7 +1,7 @@
-name: Atlas iOS paired write integration draft
+name: Atlas iOS sync diagnosis draft
 on:
   push:
-    branches: [atlas-ios-draft-sync-integration]
+    branches: [atlas-ios-sync-diagnostic-draft]
 permissions:
   contents: read
 jobs:
@@ -14,18 +14,9 @@ jobs:
         run: |
           swiftc apps/ios/Sources/AtlasWriteIntent.swift apps/ios/Sources/AtlasWriteEnvelope.swift apps/ios/Sources/AtlasPendingQueue.swift apps/ios/Sources/AtlasMobileWriteCapability.swift apps/ios/Sources/AtlasMobileInboxTransport.swift apps/ios/tests/write-queue/verify-integration.swift -o "$RUNNER_TEMP/atlas-integration"
           "$RUNNER_TEMP/atlas-integration"
-      - name: Compile and package physical iPhone test build with explicit opt-in
+      - name: Compile diagnostics for iPhone without distribution
         working-directory: apps/ios
         run: |
           command -v xcodegen >/dev/null || brew install xcodegen
           xcodegen generate
           xcodebuild -project AtlasMobile.xcodeproj -scheme AtlasMobile -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/atlas-integration-device" CODE_SIGNING_ALLOWED=NO MARKETING_VERSION=0.0.8 CURRENT_PROJECT_VERSION=8 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=ATLAS_DRAFT_SYNC_UPLOADS' build > "$RUNNER_TEMP/integration-device.txt" 2>&1 || { tail -100 "$RUNNER_TEMP/integration-device.txt"; exit 1; }
-          mkdir -p "$RUNNER_TEMP/ios-stage/Payload" "$RUNNER_TEMP/ios-package"
-          cp -R "$RUNNER_TEMP/atlas-integration-device/Build/Products/Release-iphoneos/AtlasMobile.app" "$RUNNER_TEMP/ios-stage/Payload/"
-          (cd "$RUNNER_TEMP/ios-stage"; zip -qr "$RUNNER_TEMP/ios-package/Atlas-iOS-0.0.8.ipa" Payload)
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Atlas-iPhone-0.0.8-sync-beta
-          path: ${{ runner.temp }}/ios-package
-          if-no-files-found: error
-          retention-days: 30

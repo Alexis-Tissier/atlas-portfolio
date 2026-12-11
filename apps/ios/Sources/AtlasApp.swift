@@ -60,6 +60,7 @@ struct AtlasRoot: View {
     @State private var followSource: AtlasSyncSource?
     @State private var importedSource: AtlasSyncSource?
     @State private var refreshing = false
+    @State private var lastSourceReadDate: Date?
     @State private var syncNote = ""
     // An unlocked session may use its phrase in memory; iOS Keychain is the only persistent location.
     @State private var sessionPhrase = ""
@@ -222,7 +223,9 @@ struct AtlasRoot: View {
         Form {
             Section("Copie locale") {
                 LabeledContent("Mode", value: demo ? (hasLocal ? "Copie locale verrouillée" : "Démonstration") : "Copie locale")
-                if !demo { LabeledContent("Export", value: String(snapshot.created.prefix(10))) }
+                if !demo {
+                    LabeledContent("Export affiché", value: AtlasCopyUpdate.displayTimestamp(snapshot.created))
+                }
                 if !demo && snapshot.extras == nil { Text("Ancien export : refais une copie pour récupérer le journal, les biens et les performances détaillées.").font(.footnote) }
                 Button("Importer depuis Fichiers / iCloud Drive") { importingFolder = false; importing = true }.accessibilityIdentifier("atlasFileImport")
                 if hasLocal {
@@ -245,12 +248,20 @@ struct AtlasRoot: View {
             Section {
                 if let activeSource = followSource {
                     LabeledContent("Fichier suivi", value: activeSource.filename)
+                    LabeledContent("Source", value: activeSource.folder ? "Dossier suivi" : "Fichier suivi directement")
+                    if let date = lastSourceReadDate {
+                        LabeledContent("Fichier iCloud lu", value: AtlasCopyUpdate.displayDate(date))
+                    }
+                    if !activeSource.folder {
+                        Text("Sur PC, Atlas remplace ce fichier à chaque export. Choisis son dossier pour suivre les remplacements et autoriser les saisies.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                     if refreshing { ProgressView("Vérification en cours…") }
                     else { Button("Vérifier maintenant") { Task { await refreshWithDraftWrites(showUnchanged: true) } } }
                     Button("Arrêter le suivi", role: .destructive) {
                         Task {
                             await AtlasFileSync.shared.stop()
-                            followSource = nil; hasCandidate = false; syncNote = "Copie locale conservée."
+                            followSource = nil; lastSourceReadDate = nil; hasCandidate = false; syncNote = "Copie locale conservée."
                         }
                     }
                 }
@@ -287,6 +298,7 @@ struct AtlasRoot: View {
                         do {
                             try await AtlasFileSync.shared.follow(source)
                             followSource = source
+                            lastSourceReadDate = nil
                             await AtlasFileSync.shared.scheduleIfPossible()
                             await syncNow(showUnchanged: false)
                         } catch { self.error = error.localizedDescription }
@@ -305,7 +317,7 @@ struct AtlasRoot: View {
                     try LocalVault().clear(); lock(); hasLocal = false
                     Task {
                         await AtlasFileSync.shared.stop()
-                        followSource = nil; hasCandidate = false; syncNote = ""
+                        followSource = nil; lastSourceReadDate = nil; hasCandidate = false; syncNote = ""
                     }
                 }
                 catch { self.error = error.localizedDescription }
@@ -443,8 +455,16 @@ struct AtlasRoot: View {
         guard !refreshing else { return }
         refreshing = true
         defer { refreshing = false }
-        let outcome = await AtlasFileSync.shared.check()
+        var outcome = await AtlasFileSync.shared.check()
+        if showUnchanged {
+            for delay in [UInt64(1_000_000_000), 2_500_000_000] where outcome == .downloading {
+                try? await Task.sleep(nanoseconds: delay)
+                guard !Task.isCancelled, phase == .active else { return }
+                outcome = await AtlasFileSync.shared.check()
+            }
+        }
         guard !Task.isCancelled, phase == .active else { return }
+        lastSourceReadDate = await AtlasFileSync.shared.lastReadDate()
         let candidate = await AtlasFileSync.shared.loadCandidate()
         guard !Task.isCancelled, phase == .active else { return }
         hasCandidate = candidate != nil
@@ -476,6 +496,7 @@ struct AtlasRoot: View {
         }
         switch outcome {
         case .unavailable(let explanation): syncNote = explanation
+        case .downloading: syncNote = "iCloud prépare toujours le téléchargement. La copie locale n’a pas changé."
         case .staged: syncNote = "Copie chiffrée détectée."
         case .unchanged: if showUnchanged { syncNote = "Pas de nouvelle copie détectée." }
         case .notConfigured: break
