@@ -26,7 +26,7 @@ enum AtlasMarketSearch {
     private struct Chart: Decodable {
         struct Row:Decodable {
             struct Result:Decodable {
-                struct Metadata:Decodable {let currency:String?; let regularMarketPrice:Double?}
+                struct Metadata:Decodable {let currency:String?; let regularMarketPrice:Double?; let symbol:String?; let regularMarketTime:Double?}
                 let meta:Metadata
             }
             let result:[Result]?
@@ -58,6 +58,28 @@ enum AtlasMarketSearch {
         target.queryItems=[.init(name:"range",value:"5d"),.init(name:"interval",value:"1d")]
         return try decodeQuote(await data(target.url))
     }
+
+    /// Price and market timestamp for an exact, previously verified symbol. No fuzzy search,
+    /// order, currency conversion, portfolio ID, or caller data goes to this endpoint.
+    static func datedQuote(_ symbol:String) async throws -> AtlasPublicQuote {
+        guard validTicker(symbol) else { throw Failure.query }
+        var target = URLComponents()
+        target.scheme = "https"; target.host = provider; target.path = "/v8/finance/chart/" + symbol
+        target.queryItems = [.init(name:"range",value:"1d"), .init(name:"interval",value:"5m")]
+        return try decodeDatedQuote(await data(target.url), expected: symbol)
+    }
+    static func decodeDatedQuote(_ data:Data, expected:String, now:Date = Date()) throws -> AtlasPublicQuote {
+        let reply = try JSONDecoder().decode(Chart.self, from: data)
+        guard validTicker(expected), let rows = reply.chart.result, rows.count == 1,
+              let meta = rows.first?.meta, meta.symbol == expected,
+              let currency = meta.currency, currency.utf8.count == 3,
+              currency.utf8.allSatisfy({ (65...90).contains($0) }),
+              let price = meta.regularMarketPrice, let timestamp = meta.regularMarketTime else { throw Failure.reply }
+        let value = AtlasPublicQuote(symbol: expected, currency: currency, price: price, marketTime: Date(timeIntervalSince1970: timestamp))
+        guard value.valid(at: now) else { throw Failure.reply }
+        return value
+    }
+
     static func decodeSearch(_ data:Data)throws->[AtlasMarketMatch]{
         let reply=try JSONDecoder().decode(Reply.self,from:data)
         var seen=Set<String>()
@@ -79,7 +101,7 @@ enum AtlasMarketSearch {
         if currency=="EUR",let v=meta.regularMarketPrice,v.isFinite,v>0,v<=1_000_000_000 {euro=v}
         return LastQuote(currency:currency,euros:euro)
     }
-    private static func validTicker(_ s:String)->Bool {
+    static func validTicker(_ s:String)->Bool {
         (1...35).contains(s.utf8.count) && s.utf8.allSatisfy {
             (65...90).contains($0) || (48...57).contains($0) || [UInt8(45),46,61,94,95].contains($0)
         }
@@ -97,5 +119,19 @@ enum AtlasMarketSearch {
         guard (response as? HTTPURLResponse)?.statusCode==200, response.url?.host==provider,
               body.count<=2_000_000 else {throw Failure.reply}
         return body
+    }
+}
+
+struct AtlasPublicQuote: Codable, Equatable, Sendable {
+    let symbol: String
+    let currency: String
+    let price: Double
+    let marketTime: Date
+
+    func valid(at now: Date) -> Bool {
+        AtlasMarketSearch.validTicker(symbol) && currency.utf8.count == 3 &&
+            currency.utf8.allSatisfy({ (65...90).contains($0) }) &&
+            price.isFinite && price > 0 && price <= 1_000_000_000 &&
+            marketTime.timeIntervalSince1970 >= 946_684_800 && marketTime <= now.addingTimeInterval(300)
     }
 }
