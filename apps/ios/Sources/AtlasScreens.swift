@@ -163,6 +163,8 @@ struct HistoryChart: View {
 struct AtlasHome: View {
     let snapshot: AtlasSnapshot, demo: Bool, hidden: Bool
     let onSync: () -> Void
+    let quoteActive: Bool
+    @ObservedObject var localQuotes: AtlasLocalQuotes
     var onAddAccount: (() -> Void)? = nil
     var onEditAccount: ((AtlasAccount) -> Void)? = nil
     var editableAccountIDs: Set<String> = []
@@ -174,15 +176,29 @@ struct AtlasHome: View {
     var fmt: AtlasFormat { .init(hidden: hidden) }
 
     var body: some View {
+        let valuation = AtlasAccountQuoteProjection.build(snapshot: snapshot, quotes: demo || hidden ? [:] : localQuotes.quotes)
         ScrollView {
             VStack(alignment: .leading, spacing: 23) {
-                hero
+                hero(valuation.included)
                 VStack(alignment: .leading, spacing: 11) {
                     HStack(spacing: 8) {
                         sectionTitle("Mes comptes", detail: "\(snapshot.accounts.count)")
+                        if quoteActive && !demo && !hidden &&
+                            snapshot.positions.contains(where: { AtlasLocalQuotes.symbol(for: $0, in: snapshot) != nil }) {
+                            Button {
+                                let symbols = snapshot.positions.compactMap { AtlasLocalQuotes.symbol(for: $0, in: snapshot) }
+                                Task { await localQuotes.refresh(symbols: symbols, manual: true) }
+                            } label: { Image(systemName: "arrow.clockwise") }
+                            .disabled(localQuotes.loading)
+                            .accessibilityLabel("Actualiser les cours iPhone")
+                            .accessibilityIdentifier("atlasHomeRefreshQuotes")
+                        }
                         if let onAddAccount {
                             AtlasWriteButton(title: "Nouveau compte", id: "atlasAddAccount", action: onAddAccount)
                         }
+                    }
+                    if !demo && !hidden && !localQuotes.message.isEmpty {
+                        Text(localQuotes.message).font(.footnote).foregroundStyle(.secondary)
                     }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 146), spacing: 9)], spacing: 9) {
                         ForEach(snapshot.accounts) { account in
@@ -190,9 +206,10 @@ struct AtlasHome: View {
                                 ? onEditAccount.map { action in { action(account) } } : nil
                             NavigationLink {
                                 AtlasAccountRecapView(account: account, snapshot: snapshot, hidden: hidden,
-                                    pending: accountPending.rows, pendingLimited: accountPending.limited, onEdit: edit)
+                                    pending: accountPending.rows, pendingLimited: accountPending.limited,
+                                    demo: demo, localQuotes: localQuotes, onEdit: edit)
                             } label: {
-                                accountTile(account)
+                                accountTile(account, coverage: valuation.accounts[account.id])
                             }
                             .buttonStyle(.plain)
                             .accessibilityHint("Ouvrir le récapitulatif du compte")
@@ -261,7 +278,7 @@ struct AtlasHome: View {
         .padding(.horizontal, 2)
     }
 
-    private var hero: some View {
+    private func hero(_ coverage: AtlasQuoteCoverage) -> some View {
         VStack(alignment: .leading, spacing: 11) {
             HStack(alignment: .center) {
                 Label("Patrimoine net", systemImage: "circle.hexagongrid")
@@ -273,11 +290,21 @@ struct AtlasHome: View {
                     .background(.white.opacity(0.14), in: Capsule())
             }
             Text(fmt.money(snapshot.total))
+                .accessibilityIdentifier("atlasHomePCTotal")
                 .font(.system(.largeTitle, design: .rounded, weight: .bold)).monospacedDigit()
                 .contentTransition(.numericText()).minimumScaleFactor(0.52).lineLimit(1)
                 .foregroundStyle(.white)
                 .accessibilityLabel(hidden ? "Montant masqué" : fmt.money(snapshot.total))
+            if !hidden, let estimate = coverage.total(against: snapshot.total) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Estimation iPhone").font(.caption.weight(.semibold))
+                    Text(fmt.money(estimate)).font(.system(.title2, design: .rounded, weight: .bold)).monospacedDigit()
+                        .accessibilityIdentifier("atlasHomeQuoteEstimate")
+                    Text(coverage.sourceLabel()).font(.caption2)
+                }.foregroundStyle(.white.opacity(0.90))
+            }
             if !hidden && snapshot.history.count > 1 { heroHistory }
+
             else if hidden {
                 HStack(spacing: 6) {
                     Image(systemName: "lock.fill")
@@ -285,7 +312,7 @@ struct AtlasHome: View {
                 }.font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.78))
             }
             if !demo {
-                Text("Export du " + displayDate(snapshot.created))
+                Text("Copie PC du " + displayDate(snapshot.created) + (coverage.hasEstimate ? " · courbe PC" : ""))
                     .font(.caption2).foregroundStyle(.white.opacity(0.77))
             }
         }
@@ -329,8 +356,9 @@ struct AtlasHome: View {
         return iso
     }
 
-    private func accountTile(_ account: AtlasAccount) -> some View {
+    private func accountTile(_ account: AtlasAccount, coverage: AtlasQuoteCoverage?) -> some View {
         let total = account.cash + snapshot.positions.filter { $0.account == account.id }.reduce(0) { $0 + $1.value }
+        let estimate = coverage?.total(against: total)
         let style: (String, Color) = switch account.kind {
         case "pea", "pea_pme", "cto": ("chart.line.uptrend.xyaxis", AtlasTheme.brand)
         case "livret_a", "savings": ("percent", Color(red: 0.13, green: 0.49, blue: 0.40))
@@ -344,8 +372,18 @@ struct AtlasHome: View {
                 Text(account.name).font(.subheadline.weight(.semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
-            Text(fmt.money(total)).font(.system(.title3, design: .rounded, weight: .bold)).monospacedDigit()
+            Text(fmt.money(estimate ?? total)).font(.system(.title3, design: .rounded, weight: .bold)).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.56)
+            if let coverage, estimate != nil, !hidden {
+                Text(coverage.isPartial ? "Estimation iPhone · partielle" : "Estimation iPhone")
+                    .font(.caption2.weight(.medium)).foregroundStyle(AtlasTheme.brand)
+                if let oldest = coverage.oldest {
+                    Text(oldest.formatted(date: .abbreviated, time: .shortened))
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+            } else if !demo && !hidden {
+                Text("Copie PC").font(.caption2).foregroundStyle(.secondary)
+            }
             Text(account.included ? "Dans le patrimoine" : "Hors patrimoine").font(.caption2).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, minHeight: 65, alignment: .leading)
@@ -382,9 +420,6 @@ struct AtlasPositions: View {
     }
     private var symbols: [String] {
         snapshot.positions.compactMap { AtlasLocalQuotes.symbol(for: $0, in: snapshot) }
-    }
-    private var automaticID: [String] {
-        active && !demo && !hidden && mode == 0 ? ["active"] + symbols : []
     }
     var body: some View {
         List {
@@ -435,14 +470,6 @@ struct AtlasPositions: View {
                 }
             }
         }.atlasList().navigationTitle("").navigationBarTitleDisplayMode(.inline).searchable(text: $search, prompt: "Nom ou symbole")
-        .task(id: automaticID) {
-            guard !automaticID.isEmpty else { return }
-            await localQuotes.loadCache()
-            #if DEBUG && targetEnvironment(simulator)
-            if AtlasLocalQuotes.testing { return }
-            #endif
-            await localQuotes.refresh(symbols: symbols, manual: false)
-        }
     }
 }
 
