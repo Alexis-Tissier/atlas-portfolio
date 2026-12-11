@@ -97,17 +97,18 @@ pub fn finish(c:&Transaction<'_>,id:String,device:&str,raw:&Value)->Result<Recei
     if format!("{:x}",Sha256::digest(&combined))!=digest{return Ok(bad());}
     let Ok(payload)=serde_json::from_slice::<Value>(&combined) else{return Ok(bad());};
     let outcome=match kind.as_str(){
-        "budget"=>budget_import::apply(c,id,&payload),
-        "transactions"=>transaction_import::import(c,id,&payload),
+        "budget"=>budget_import::apply(c,id.clone(),&payload),
+        "transactions"=>transaction_import::import(c,id.clone(),&payload),
         _=>return Ok(bad()),
     }?;
-    if matches!(outcome,Receipt::Applied{..}){
+    let unchanged=matches!(&outcome,Receipt::Rejected{code} if code=="budget_import_already_present" || code=="transaction_import_already_present");
+    if matches!(outcome,Receipt::Applied{..}) || unchanged {
         c.execute("UPDATE mobile_import_batches SET finished=1 WHERE device=?1 AND batch=?2",
             params![device,a.batch]).map_err(super::sql)?;
         c.execute("DELETE FROM mobile_import_parts WHERE device=?1 AND batch=?2",
             params![device,a.batch]).map_err(super::sql)?;
     }
-    Ok(outcome)
+    if unchanged {Ok(super::applied(id))} else {Ok(outcome)}
 }
 
 #[cfg(test)]
