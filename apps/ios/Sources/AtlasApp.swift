@@ -19,7 +19,7 @@ struct AtlasRoot: View {
     var onWrite: ((AtlasWriteIntent) async throws -> Void)? = nil
     @State private var activeWrite: AtlasWriteSheetKind?
     private enum RecordTarget: Identifiable {
-        case account(AtlasAccount), trade(AtlasTrade), newAsset, asset(AtlasAsset), budgetSettings, newSecurity, transactionImport, bankImport, budgetLink
+        case account(AtlasAccount), trade(AtlasTrade), newAsset, asset(AtlasAsset), budgetSettings, newSecurity, transactionImport, bankImport, budgetLink, marketTasks
         var id: String {
             switch self {
             case .account(let a): return "account:" + a.id
@@ -30,6 +30,7 @@ struct AtlasRoot: View {
             case .transactionImport: return "transaction-import"
             case .bankImport: return "bank-import"
             case .budgetLink: return "budget-link"
+            case .marketTasks: return "market-tasks"
             case .asset(let a): return "asset:" + a.id
             }
         }
@@ -83,7 +84,7 @@ struct AtlasRoot: View {
     @State private var writePendingCount = 0
     @State private var writeConflicts = 0
     @State private var budgetConflicts = [String: AtlasBudgetConflict]()
-    @State private var writeUnavailable = 0
+    @State private var writeRejections = AtlasRejectionSummary(codes: [])
     @State private var writeFlushing = false
     @State private var writePublishCursor: String?
     @State private var writeLastBinding = ""
@@ -220,7 +221,17 @@ struct AtlasRoot: View {
                     }
             }
                 .tabItem { Label(AtlasTab.transactions.name, systemImage: AtlasTab.transactions.icon) }.tag(AtlasTab.transactions)
-            NavigationStack { AtlasPerformance(snapshot: snapshot, hidden: hidden) }
+            NavigationStack {
+                AtlasPerformance(snapshot: snapshot, hidden: hidden)
+                    .toolbar {
+                        ToolbarItem(placement:.topBarTrailing) {
+                            if pairedCapability?.canRequestMarketUpdate == true {
+                                Button("Cours et historique",systemImage:"arrow.clockwise") {activeRecord = .marketTasks}
+                                    .labelStyle(.iconOnly)
+                            }
+                        }
+                    }
+            }
                 .tabItem { Label(AtlasTab.performance.name, systemImage: AtlasTab.performance.icon) }.tag(AtlasTab.performance)
             NavigationStack {
                 AtlasBudget(snapshot: snapshot, hidden: hidden, editRecords: budgetEditRecords,
@@ -278,6 +289,10 @@ struct AtlasRoot: View {
                         }
                     case .newAsset:
                         if pairedCapability?.canEditAssets == true { AtlasAssetEditSheet(submit: submit) }
+                    case .marketTasks:
+                        if let cap=pairedCapability, cap.canRequestMarketUpdate {
+                            AtlasMarketTaskSheet(tasks:cap.marketTasks,submit:submit)
+                        }
                     case .budgetLink:
                         if let capability = pairedCapability, capability.canEditBudgetLink, let bank = capability.budgetLink {
                             AtlasBudgetLinkSheet(view:bank,accounts:snapshot.accounts,names:Array(Set(snapshot.movements.compactMap(\.account))).sorted(),submit:submit)
@@ -577,11 +592,11 @@ struct AtlasRoot: View {
                         if enabled { Task { await refreshWithDraftWrites(showUnchanged: false) } }
                     }
                 ))
-                if writeBinding == pair.2 && writePendingCount > 0 {
-                    let queued = max(0, writePendingCount - writeConflicts - writeUnavailable)
+                if writeBinding == pair.2 && writeLastBinding == pair.2 && writePendingCount > 0 {
+                    let queued = max(0, writePendingCount - writeConflicts - writeRejections.total)
                     LabeledContent("En attente du PC", value: String(queued))
                     if writeConflicts > 0 { Text("\(writeConflicts) à vérifier dans Atlas Windows. Aucune version n’est remplacée.").font(.footnote) }
-                    if writeUnavailable > 0 { Text("\(writeUnavailable) refusées par le PC. Les saisies sont conservées sur l’iPhone.").font(.footnote) }
+                    if writeRejections.total > 0 { AtlasRejectionSummaryView(summary: writeRejections) }
                 }
             } else {
                 Text("Une copie Windows compatible et le suivi de son dossier sont nécessaires.").font(.footnote)
@@ -638,6 +653,10 @@ struct AtlasRoot: View {
             }
         case .assetCreate(let values):
             guard pairedCapability?.canEditAssets == true, AtlasAssetEditRecord.validCreate(values) else { throw AtlasQueueError.invalidEnvelope }
+        case .requestMarketUpdate(let fields):
+            guard pairedCapability?.canRequestMarketUpdate == true,fields.count==1,
+                  let kind=fields["kind"]?.text,["quotes","history"].contains(kind),
+                  pairedCapability?.marketTasks[kind]?.pending != true else {throw AtlasQueueError.invalidEnvelope}
         case .configureBudgetLink(let fields):
             guard let cap = pairedCapability, cap.canEditBudgetLink,
                   Set(fields.keys)==Set(["expected","source","currentId","savingsId","cutoff"]),
@@ -685,7 +704,7 @@ struct AtlasRoot: View {
         if writePair?.2 == pair.2, writeBinding == pair.2 {
             writePendingCount = max(0, total - result.dismissed.count)
             writeConflicts = result.conflicts.count
-            writeUnavailable = result.rejections.count
+            writeRejections = AtlasRejectionSummary(codes: Array(result.rejections.values))
             budgetConflicts = result.budgetConflicts
         }
     }
@@ -696,6 +715,9 @@ struct AtlasRoot: View {
         if writeLastBinding != eligible.2 {
             writePublishCursor = nil
             budgetConflicts = [:]
+            writeRejections = AtlasRejectionSummary(codes: [])
+            writeConflicts = 0
+            writePendingCount = 0
             writeLastBinding = eligible.2
         }
         writeFlushing = true
@@ -704,10 +726,12 @@ struct AtlasRoot: View {
             let queue = try AtlasPendingQueue.appLocal()
             // The capability comes only from the accepted local AES-GCM copy.
             let results = try await queue.resolve(authenticated: eligible.1, phrase: sessionPhrase)
+            let total = try await queue.count(datasetId: eligible.1.datasetId)
+            guard writePair?.2 == eligible.2, writeBinding == eligible.2 else { return }
             writeConflicts = results.conflicts.count
             budgetConflicts = results.budgetConflicts
-            writeUnavailable = results.rejections.count
-            writePendingCount = max(0, try await queue.count(datasetId: eligible.1.datasetId) - results.dismissed.count)
+            writeRejections = AtlasRejectionSummary(codes: Array(results.rejections.values))
+            writePendingCount = max(0, total - results.dismissed.count)
             let excluded = Set(results.conflicts.keys).union(results.rejections.keys).union(results.dismissed)
             var cursor = writePublishCursor
             var page = try await queue.pending(datasetId: eligible.1.datasetId, afterOperationId: cursor, limit: 32)

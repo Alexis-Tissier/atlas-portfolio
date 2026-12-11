@@ -9,6 +9,8 @@ struct AtlasMobileWriteCapability: Codable, Equatable {
     let budgetEditRecords: [String: AtlasBudgetEditRecord]
     let budgetSettings: AtlasBudgetSettingsRecord?
     let budgetLink: AtlasBudgetLinkView?
+    let marketTasks: [String:AtlasMarketTask]
+    var canRequestMarketUpdate: Bool { valid && features.contains("market_maintenance_v1") }
     var canEditBudgetLink: Bool { valid && features.contains("budget_link_v1") && budgetLink?.valid == true }
     var canEditBudgetSettings: Bool { valid && features.contains("budget_settings_v1") && budgetSettings?.valid == true }
     let assetEditRecords: [String: AtlasAssetEditRecord]
@@ -23,7 +25,7 @@ struct AtlasMobileWriteCapability: Codable, Equatable {
     var canEditTransactions: Bool { valid && features.contains("transaction_edit_v1") }
     var canEditBudget: Bool { valid && features.contains("budget_edit_v1") }
 
-    private enum Key: CodingKey { case datasetId, protocolVersion, receipts, features, budgetEditRecords, accountEditRecords, transactionEditRecords, securityCatalogue, assetEditRecords, budgetSettings, budgetLink }
+    private enum Key: CodingKey { case datasetId, protocolVersion, receipts, features, budgetEditRecords, accountEditRecords, transactionEditRecords, securityCatalogue, assetEditRecords, budgetSettings, budgetLink, marketTasks }
 
     // A malformed or future capability must disable writes, not block reading the
     // rest of an otherwise valid snapshot.
@@ -37,12 +39,14 @@ struct AtlasMobileWriteCapability: Codable, Equatable {
             budgetEditRecords = (try? c.decode([String:AtlasBudgetEditRecord].self, forKey: .budgetEditRecords)) ?? [:]
             budgetSettings = try? c.decode(AtlasBudgetSettingsRecord.self, forKey: .budgetSettings)
             budgetLink = try? c.decode(AtlasBudgetLinkView.self, forKey: .budgetLink)
+            marketTasks = ((try? c.decode([String:AtlasMarketTask].self, forKey:.marketTasks)) ?? [:])
+                .filter{["quotes","history"].contains($0.key) && $0.value.valid}
             assetEditRecords = (try? c.decode([String:AtlasAssetEditRecord].self, forKey: .assetEditRecords)) ?? [:]
             accountEditRecords = (try? c.decode([String:AtlasAccountEditRecord].self, forKey: .accountEditRecords)) ?? [:]
             transactionEditRecords = (try? c.decode([String:AtlasTransactionEditRecord].self, forKey: .transactionEditRecords)) ?? [:]
             securityCatalogue = (try? c.decode([AtlasMobileSecurity].self, forKey: .securityCatalogue)) ?? []
         } else {
-            datasetId = ""; protocolVersion = 0; receipts = []; features = []; budgetEditRecords = [:]; accountEditRecords = [:]; transactionEditRecords = [:]; securityCatalogue = []; assetEditRecords = [:]; budgetSettings = nil; budgetLink = nil
+            datasetId = ""; protocolVersion = 0; receipts = []; features = []; budgetEditRecords = [:]; accountEditRecords = [:]; transactionEditRecords = [:]; securityCatalogue = []; assetEditRecords = [:]; budgetSettings = nil; budgetLink = nil; marketTasks = [:]
         }
     }
 
@@ -136,5 +140,19 @@ struct AtlasBudgetLinkView: Codable, Equatable {
     }
     static func validAnchor(_ s:String) -> Bool {
         s.utf8.count==16 && s.utf8.allSatisfy{(48...57).contains($0) || (97...102).contains($0)}
+    }
+}
+
+
+struct AtlasMarketTask: Codable, Equatable {
+    let state:String
+    let updatedAt:Int64
+    let updated:Int?
+    let warnings:Int?
+    var pending:Bool { state=="waiting" || state=="running" }
+    var valid:Bool {
+        ["waiting","running","done","failed"].contains(state) && updatedAt>0 &&
+        (updated.map{(0...1_000_000_000).contains($0)} ?? true) &&
+        (warnings.map{(0...1_000_000).contains($0)} ?? true)
     }
 }
