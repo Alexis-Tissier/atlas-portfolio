@@ -58,6 +58,13 @@ def setup(root: Path):
         (224,222,{"type":"delete_record","payload":{"collection":"budget","id":target,
                   "expected":{**observed,"note":changed_note}}}),
     ]
+    tx_import={"type":"import_transactions","payload":{"rows":[
+        {"date":"2026-12-10","transaction_type":"deposit","to_account_id":"a","amount":10,"note":"Import fictif"}
+    ]}}
+    bank_import={"type":"import_budget","payload":{"name":"fictif.csv","account":"Compte courant","rows":[
+        {"date":"2026-12-09","merchant":"Banque exemple E2E","amountCents":-699,"reference":"fictif-e2e"}
+    ]}}
+    later_mutations.extend([(225,224,tx_import),(226,225,tx_import),(227,224,bank_import),(228,227,bank_import)])
     for number, dependency, mutation in later_mutations:
         op = OP[:-3] + str(number)
         body = {**packet,"operationId":op,"after":OP[:-3]+str(dependency),"mutation":mutation}
@@ -90,15 +97,23 @@ def verify(root: Path):
     edits=after["extras"]["mobileSync"]
     assert "mobile-"+OP not in edits["budgetEditRecords"]
     receipts={x["operationId"]:x["receipt"] for x in edits["receipts"]}
-    assert len(receipts)==4
+    assert len(receipts)==8
     assert receipts[OP[:-3]+"222"]["state"]=="applied"
     conflict=receipts[OP[:-3]+"223"]
     assert conflict["state"]=="conflict" and conflict["fields"]==[
         {"field":"note","current":"Note approuvée depuis iPhone","proposed":None}
     ]
     assert receipts[OP[:-3]+"224"]["state"]=="applied"
-    assert len(list((cloud/INCOMING).glob("*.atlasop")))==4
-    print("Round trip verified: creation once, patch, stale-delete conflict, then explicit deletion.")
+    for accepted in (225,227):
+        assert receipts[OP[:-3]+str(accepted)]["state"]=="applied"
+    assert receipts[OP[:-3]+"226"] == {"state":"rejected","code":"transaction_import_already_present"}
+    assert receipts[OP[:-3]+"228"] == {"state":"rejected","code":"budget_import_already_present"}
+    a = next(x for x in after["accounts"] if x["id"]=="a")
+    assert a["cash"]==1210.0
+    imported = [x for x in after["movements"] if x["merchant"]=="Banque exemple E2E"]
+    assert len(imported)==1 and imported[0]["amountCents"]==-699
+    assert len(list((cloud/INCOMING).glob("*.atlasop")))==8
+    print("Round trip verified: conflict-aware edits, historical import and no duplicates or bank cash effect.")
 
 
 if __name__=="__main__":

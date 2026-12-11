@@ -302,14 +302,16 @@ mod platform {
         }
         let inputs=launch(&exe,&path,&prefs,"pull",Some(json!({"cursor":null}))).unwrap();
         let rows=inputs["packets"].as_array().unwrap();
-        assert_eq!(rows.len(),3);
+        assert_eq!(rows.len(),7);
         let mut db=Connection::open(&path).unwrap();
         for (i,p) in rows.iter().enumerate() {
             let packet:Envelope=serde_json::from_value(p.clone()).unwrap();
             let outcome=ingest(&mut db,&packet,mobile_inbox_bridge::apply).unwrap();
             use crate::mobile_inbox::{Ingest,Receipt};
             match (i,outcome) {
-                (0|2,Ingest::Complete{receipt:Receipt::Applied{..},duplicate:false,..})=>{},
+                (0|2|3|5,Ingest::Complete{receipt:Receipt::Applied{..},duplicate:false,..})=>{},
+                (4,Ingest::Complete{receipt:Receipt::Rejected{code},duplicate:false,..}) if code=="transaction_import_already_present"=>{},
+                (6,Ingest::Complete{receipt:Receipt::Rejected{code},duplicate:false,..}) if code=="budget_import_already_present"=>{},
                 (1,Ingest::Complete{receipt:Receipt::Conflict{fields},duplicate:false,..})=>{
                     assert_eq!(fields.iter().map(|f| f.field.as_str()).collect::<Vec<_>>(),["note"]);
                 },
