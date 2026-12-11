@@ -348,6 +348,8 @@ struct AtlasHome: View {
 
 struct AtlasPositions: View {
     let snapshot: AtlasSnapshot, demo: Bool, hidden: Bool
+    let active: Bool
+    @ObservedObject var localQuotes: AtlasLocalQuotes
     @State private var mode = 0
     @State private var search = ""
     var fmt: AtlasFormat { .init(hidden: hidden) }
@@ -369,6 +371,12 @@ struct AtlasPositions: View {
             }.monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
         }.padding(.vertical, 5)
     }
+    private var symbols: [String] {
+        snapshot.positions.compactMap { AtlasLocalQuotes.symbol(for: $0, in: snapshot) }
+    }
+    private var automaticID: [String] {
+        active && !demo && !hidden && mode == 0 ? ["active"] + symbols : []
+    }
     var body: some View {
         List {
             AtlasScreenLead(kicker: "PORTEFEUILLE", heading: "Positions", hint: "Lignes ouvertes et cycles clôturés", icon: "chart.pie.fill")
@@ -376,13 +384,34 @@ struct AtlasPositions: View {
                 Text("Ouvertes").tag(0); Text("Fermées").tag(1)
             }.pickerStyle(.segmented).listRowBackground(Color.clear).listRowInsets(.init())
             if mode == 0 {
+                if !demo && !hidden {
+                    Section {
+                        if !symbols.isEmpty {
+                            Button("Actualiser", systemImage: "arrow.clockwise") {
+                                Task { await localQuotes.refresh(symbols: symbols, manual: true) }
+                            }.disabled(!active || localQuotes.loading)
+                             .accessibilityIdentifier("atlasRefreshPublicQuotes")
+                        }
+                        if localQuotes.loading { ProgressView("Vérification des cours…") }
+                        if !localQuotes.message.isEmpty { Text(localQuotes.message).font(.footnote).foregroundStyle(.secondary) }
+                    } header: {
+                        Text("Cours sur iPhone")
+                    } footer: {
+                        Text("Les estimations locales en euros n’affectent ni le patrimoine ni la performance importée du PC. Les lignes sans symbole vérifié ou en devise étrangère gardent leurs valeurs PC.")
+                    }
+                }
                 let rows = snapshot.positions.filter { matches($0.name + " " + $0.ticker) }
                 if rows.isEmpty { Text("Aucune position ouverte").foregroundStyle(.secondary) }
                 ForEach(rows) { p in
                     NavigationLink {
-                        AtlasPositionDetail(snapshot: snapshot, name: p.name, ticker: p.ticker, account: p.account, security: p.security, open: p, closed: nil, demo: demo, hidden: hidden)
+                        AtlasPositionDetail(snapshot: snapshot, name: p.name, ticker: p.ticker, account: p.account, security: p.security, open: p, closed: nil, demo: demo, hidden: hidden, localQuotes: localQuotes)
                     } label: {
-                        positionLabel(name: p.name, subtitle: snapshot.accounts.first { $0.id == p.account }?.name ?? p.ticker, value: p.value, gain: p.gain, cost: p.cost)
+                        let estimate = !demo ? localQuotes.price(for: p, in: snapshot) : nil
+                        let source = estimate == nil ? "PC importé" : "Estimation iPhone"
+                        let account = snapshot.accounts.first { $0.id == p.account }?.name ?? p.ticker
+                        positionLabel(name: p.name, subtitle: demo || hidden ? account : account + " · " + source,
+                                      value: estimate?.value ?? p.value, gain: estimate?.gain ?? p.gain, cost: p.cost)
+                         .accessibilityIdentifier("atlasOpenPosition-" + p.id)
                     }
                 }
             } else {
@@ -390,13 +419,21 @@ struct AtlasPositions: View {
                 if rows.isEmpty { Text(snapshot.extras == nil ? "Refais l’export pour charger les positions fermées." : "Aucune position fermée").foregroundStyle(.secondary) }
                 ForEach(rows) { p in
                     NavigationLink {
-                        AtlasPositionDetail(snapshot: snapshot, name: p.name, ticker: p.ticker, account: p.account, security: p.security, open: nil, closed: p, demo: demo, hidden: hidden)
+                        AtlasPositionDetail(snapshot: snapshot, name: p.name, ticker: p.ticker, account: p.account, security: p.security, open: nil, closed: p, demo: demo, hidden: hidden, localQuotes: localQuotes)
                     } label: {
                         positionLabel(name: p.name, subtitle: (snapshot.accounts.first { $0.id == p.account }?.name ?? p.ticker) + " · " + p.date, value: p.gain, gain: p.gain, cost: p.cost, closed: true)
                     }
                 }
             }
         }.atlasList().navigationTitle("").navigationBarTitleDisplayMode(.inline).searchable(text: $search, prompt: "Nom ou symbole")
+        .task(id: automaticID) {
+            guard !automaticID.isEmpty else { return }
+            await localQuotes.loadCache()
+            #if DEBUG && targetEnvironment(simulator)
+            if AtlasLocalQuotes.testing { return }
+            #endif
+            await localQuotes.refresh(symbols: symbols, manual: false)
+        }
     }
 }
 
