@@ -1,7 +1,7 @@
-name: Atlas inbox protocol draft
+name: Atlas draft budget edits
 on:
   push:
-    branches: [atlas-sync-v2-draft]
+    branches: [atlas-budget-edits-win-draft]
 permissions:
   contents: read
 jobs:
@@ -56,16 +56,3 @@ jobs:
           cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python packages/mobile-inbox-draft/paired_fixture.py verify $env:ATLAS_SYNC_TEST_ROOT
-      - name: Package the opt-in Windows test build
-        working-directory: apps/desktop
-        shell: pwsh
-        run: |
-          $cfg = Join-Path $env:RUNNER_TEMP "atlas-beta-config.json"
-          '{"version":"0.1.21"}' | Set-Content -Encoding utf8 -LiteralPath $cfg
-          npm run tauri build -- --bundles nsis --config "$cfg"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Atlas-Windows-0.1.21-sync-beta
-          path: apps/desktop/src-tauri/target/release/bundle/nsis/*0.1.21*x64*setup.exe
-          if-no-files-found: error
-          retention-days: 30

@@ -56,3 +56,39 @@ class FilesTests(unittest.TestCase):
             self.assertEqual(x["mobileSync"]["receipts"][0]["receipt"],{"state":"applied","record":"budget-test"})
         finally:
             conn.close()
+
+    def test_budget_edit_capability_protects_linked_and_imported_rows(self):
+        import json
+        conn = sqlite3.connect(":memory:")
+        try:
+            conn.executescript("""
+                CREATE TABLE mobile_sync_identity(singleton,dataset_id);
+                CREATE TABLE mobile_inbox(revision,device_id,operation_id,receipt);
+                CREATE TABLE budget_state(id,payload);
+                CREATE TABLE budget_balance_link(id,payload);
+            """)
+            conn.execute("INSERT INTO mobile_sync_identity VALUES (1,?)",[DATASET])
+            fresh = "mobile-33333333-3333-4333-8333-000000000221"
+            seen = "mobile-33333333-3333-4333-8333-000000000222"
+            def rec(key):
+                return {"id":key,"merchant":"Courses","account":"Compte courant","date":"2026-12-11","amountCents":-175,
+                        "note":"note exacte","categoryOverride":"Courses","natureOverride":""}
+            payload = {"operations":[rec(fresh),rec(seen),rec("bank-line")]}
+            conn.execute("INSERT INTO budget_state VALUES (1,?)", [json.dumps(payload)])
+            conn.execute("INSERT INTO budget_balance_link VALUES (1,?)", [json.dumps({"applied":[seen]})])
+            extras = {}
+            advertise(conn,extras)
+            mobile=extras["mobileSync"]
+            self.assertIn("budget_edit_v1",mobile["features"])
+            records=mobile["budgetEditRecords"]
+            self.assertTrue(records[fresh]["canDelete"])
+            self.assertEqual(records[fresh]["deleteExpected"]["amountCents"],-175)
+            self.assertEqual(records[fresh]["fields"]["natureOverride"],"")
+            self.assertFalse(records[seen]["canDelete"])
+            self.assertFalse(records["bank-line"]["canDelete"])
+            self.assertNotIn("deleteExpected",records["bank-line"])
+            conn.execute("UPDATE budget_balance_link SET payload='malformed'")
+            advertise(conn,extras)
+            self.assertFalse(extras["mobileSync"]["budgetEditRecords"][fresh]["canDelete"])
+        finally:
+            conn.close()

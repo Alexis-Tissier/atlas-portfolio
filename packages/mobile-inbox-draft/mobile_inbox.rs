@@ -39,6 +39,7 @@ pub enum Mutation {
     CreateTradeTransaction(Value),
     CreateBudgetOperation(Value),
     PatchRecord(Patch),
+    DeleteRecord(DeleteRecord),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -48,6 +49,14 @@ pub struct Patch {
     pub id: String,
     pub expected: Map<String, Value>,
     pub changes: Map<String, Value>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct DeleteRecord {
+    pub collection: Collection,
+    pub id: String,
+    pub expected: Map<String, Value>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -80,7 +89,7 @@ pub enum Ingest {
     Deferred,
 }
 
-fn valid_id(id: &str) -> bool {
+pub(super) fn valid_id(id: &str) -> bool {
     id.len() == 36 && id.bytes().enumerate().all(|(i, b)| {
         if matches!(i, 8 | 13 | 18 | 23) { b == b'-' }
         else { b.is_ascii_digit() || (b'a'..=b'f').contains(&b) }

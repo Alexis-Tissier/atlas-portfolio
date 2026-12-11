@@ -47,6 +47,63 @@ def incoming(folder: Path, phrase: str, dataset_id: str, processed,
     return packets, paths[limit - 1].stem if len(paths) > limit else None, unknown
 
 
+def _valid_budget_link_ids(conn):
+    """None means unreadable: do not advertise deletion until the guard is known."""
+    import json
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='budget_balance_link'").fetchone():
+        return set()
+    try:
+        row = conn.execute("SELECT payload FROM budget_balance_link WHERE id=1").fetchone()
+        if not row:
+            return set()
+        payload = json.loads(row[0])
+        applied = payload["applied"]
+        if not isinstance(applied, list) or not all(isinstance(value, str) for value in applied):
+            return None
+        return set(applied)
+    except (sqlite3.Error, TypeError, ValueError, KeyError):
+        return None
+
+
+def _budget_edit_records(conn):
+    import json
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='budget_state'").fetchone():
+        return {}
+    budget = conn.execute("SELECT payload FROM budget_state WHERE id=1").fetchone()
+    if not budget:
+        return {}
+    applied = _valid_budget_link_ids(conn)
+    rows = json.loads(budget[0]).get("operations", [])
+    out, duplicates = {}, set()
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        key = r.get("id")
+        if not isinstance(key, str) or not 1 <= len(key) <= 180:
+            continue
+        if key in out:
+            duplicates.add(key)
+            continue
+        f = {name: r.get(name, "") if isinstance(r.get(name), str) else ""
+             for name in ("note", "categoryOverride", "natureOverride")}
+        # Send only the fields needed for optimistic reads, not extra imported bank data.
+        if any(len(v) > 500 for v in f.values()):
+            continue
+        can_delete = (
+            applied is not None and key not in applied and key.startswith("mobile-")
+            and UUID.fullmatch(key[7:]) is not None
+            and all(isinstance(r.get(k), str) for k in ("date","merchant","account"))
+            and type(r.get("amountCents")) is int
+        )
+        entry = {"fields": f, "canDelete": can_delete}
+        if can_delete:
+            entry["deleteExpected"] = {**f, **{k:r[k] for k in ("date","merchant","account","amountCents")}}
+        out[key] = entry
+    for key in duplicates:
+        out.pop(key, None)
+    return out
+
+
 def advertise(conn: sqlite3.Connection, extras: dict):
     """Attach the opt-in dataset and recent receipts from one consistent SQLite snapshot."""
     import json
@@ -61,4 +118,6 @@ def advertise(conn: sqlite3.Connection, extras: dict):
             "SELECT revision,device_id,operation_id,receipt FROM mobile_inbox ORDER BY revision DESC LIMIT 500"
         )
     ]
-    extras["mobileSync"] = {"datasetId": row[0], "protocolVersion": 1, "receipts": receipts}
+    extras["mobileSync"] = {"datasetId": row[0], "protocolVersion": 1, "receipts": receipts,
+                            "features": ["budget_edit_v1"],
+                            "budgetEditRecords": _budget_edit_records(conn)}

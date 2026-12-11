@@ -1,13 +1,13 @@
 // Compiled in tests only while the real file reader and mobile forms are being wired.
 use crate::{
     apply_stored_transaction_effect, ensure_unique_account_name, insert_stored_transaction,
-    load_budget_from, normalized_account_fields, read_stored_transaction, save_budget_to,
+    load_budget_from, normalized_account_fields, read_budget_link, read_stored_transaction, save_budget_to,
     stored_transaction_from_batch_input, BatchTransactionInput, NewAccountInput,
 };
 use rusqlite::{params, Transaction};
 use serde::Deserialize;
-use serde_json::{json, Value};
-use super::mobile_inbox::{merge, Collection, Envelope, Mutation, Patch, Receipt};
+use serde_json::{json, Map, Value};
+use super::mobile_inbox::{merge, Collection, DeleteRecord, Envelope, FieldConflict, Mutation, Patch, Receipt};
 
 fn rejected(code: &str) -> Receipt { Receipt::Rejected { code: code.into() } }
 fn applied(record: String) -> Receipt { Receipt::Applied { record } }
@@ -98,7 +98,10 @@ pub fn apply(c: &Transaction<'_>, packet: &Envelope) -> Result<Receipt, String> 
             save_budget_to(c,budget)?;
             Ok(applied(id))
         }
+        Mutation::PatchRecord(p) if matches!(p.collection, Collection::Budget) => patch_budget(c, p),
         Mutation::PatchRecord(p) => patch(c,p),
+        Mutation::DeleteRecord(d) if matches!(d.collection, Collection::Budget) => delete_budget(c, d),
+        Mutation::DeleteRecord(_) => Ok(rejected("unsupported_delete")),
     }
 }
 
@@ -112,6 +115,83 @@ struct BudgetOperation {
     category: String,
     nature: String,
     note: Option<String>,
+}
+
+const BUDGET_EDIT_KEYS: &[&str] = &["note", "categoryOverride", "natureOverride"];
+const BUDGET_NATURES: &[&str] = &["Fixe", "Variable", "Épargne", "Transfert", "Revenu",
+    "Remboursement", "Hors budget", "À vérifier"];
+
+fn budget_fields(row: &Value) -> Map<String, Value> {
+    BUDGET_EDIT_KEYS.iter().map(|&key| {
+        (key.to_string(), Value::String(row.get(key).and_then(Value::as_str).unwrap_or_default().into()))
+    }).collect()
+}
+
+fn budget_delete_expected(row: &Value) -> Option<Map<String, Value>> {
+    let mut fields = budget_fields(row);
+    for key in ["date", "merchant", "account"] {
+        fields.insert(key.into(), Value::String(row.get(key)?.as_str()?.into()));
+    }
+    fields.insert("amountCents".into(), Value::from(row.get("amountCents")?.as_i64()?));
+    Some(fields)
+}
+
+fn budget_row_index(b: &Value, id: &str) -> Result<Option<usize>, String> {
+    let mut hits = b.get("operations").and_then(Value::as_array).ok_or("invalid_budget_entries")?
+        .iter().enumerate().filter(|(_, row)| row.get("id").and_then(Value::as_str) == Some(id));
+    let found = hits.next().map(|(index, _)| index);
+    if hits.next().is_some() { return Err("duplicate_budget_id".into()); }
+    Ok(found)
+}
+
+fn patch_budget(c: &Transaction<'_>, p: &Patch) -> Result<Receipt, String> {
+    let Some(mut budget) = load_budget_from(c)? else {return Ok(rejected("record_missing"));};
+    let Some(i) = budget_row_index(&budget, &p.id)? else {return Ok(rejected("record_missing"));};
+    let current = budget_fields(&budget["operations"][i]);
+    for (field, value) in &p.changes {
+        let Some(value) = value.as_str() else { return Ok(rejected("invalid_budget_field")); };
+        let valid = match field.as_str() {
+            "note" => safe_text(value, 500),
+            "categoryOverride" => value.is_empty() || (
+                safe_text(value, 80) && budget["categories"].as_array().is_some_and(|cats| cats.iter().any(|cat| cat.as_str() == Some(value)))),
+            "natureOverride" => value.is_empty() || BUDGET_NATURES.contains(&value),
+            _ => false,
+        };
+        if !valid { return Ok(rejected("invalid_budget_field")); }
+    }
+    let next = match merge(&current, &p.expected, &p.changes, BUDGET_EDIT_KEYS) {
+        Ok(Ok(next)) => next,
+        Ok(Err(fields)) => return Ok(Receipt::Conflict {fields}),
+        Err(_) => return Ok(rejected("invalid_patch")),
+    };
+    let row = budget["operations"][i].as_object_mut().ok_or("invalid_budget_entry")?;
+    for (key, value) in next { row.insert(key, value); }
+    save_budget_to(c, budget)?;
+    Ok(applied(p.id.clone()))
+}
+
+fn delete_budget(c: &Transaction<'_>, d: &DeleteRecord) -> Result<Receipt, String> {
+    if !d.id.strip_prefix("mobile-").is_some_and(super::mobile_inbox::valid_id) {
+        return Ok(rejected("bank_entry_protected"));
+    }
+    // A linked PC account may already contain the operation. Do not silently undo
+    // the budget line without addressing its ledger entry.
+    if read_budget_link(c)?.is_some_and(|l| l.applied.contains(&d.id)) {
+        return Ok(rejected("linked_entry_protected"));
+    }
+    let Some(mut budget) = load_budget_from(c)? else {return Ok(rejected("record_missing"));};
+    let Some(i) = budget_row_index(&budget, &d.id)? else {return Ok(rejected("record_missing"));};
+    let Some(current) = budget_delete_expected(&budget["operations"][i]) else {return Ok(rejected("invalid_budget_entry"));};
+    if current.len() != d.expected.len() || !current.keys().all(|key| d.expected.contains_key(key)) {
+        return Ok(rejected("invalid_delete_precondition"));
+    }
+    let fields = current.iter().filter(|(k, v)| d.expected.get(*k) != Some(*v)).map(|(k, v)| FieldConflict {
+        field:k.clone(), current:v.clone(), proposed:Value::Null,
+    }).collect::<Vec<_>>();
+    if !fields.is_empty() { return Ok(Receipt::Conflict {fields}); }
+    budget["operations"].as_array_mut().ok_or("invalid_budget_entries")?.remove(i);
+    save_budget_to(c, budget)?;
+    Ok(applied(d.id.clone()))
 }
 
 fn patch(c: &Transaction<'_>, p: &Patch) -> Result<Receipt, String> {
@@ -165,6 +245,59 @@ mod tests {
         register_dataset(&c,DATA).unwrap();
         c
     }
+    fn target(c: &Connection, id: &str) -> Value {
+        let b=load_budget_from(c).unwrap().unwrap();
+        b["operations"].as_array().unwrap().iter().find(|row|row["id"]==id).unwrap().clone()
+    }
+    fn budget_patch(id:&str, expected:Value, changes:Value) -> Mutation {
+        Mutation::PatchRecord(Patch {collection:Collection::Budget,id:id.into(),
+            expected:expected.as_object().unwrap().clone(),changes:changes.as_object().unwrap().clone()})
+    }
+    fn budget_delete(id:&str,row:&Value) -> Mutation {
+        Mutation::DeleteRecord(DeleteRecord {collection:Collection::Budget,id:id.into(),
+            expected:budget_delete_expected(row).unwrap()})
+    }
+    #[test]
+    fn mobile_budget_edits_preserve_unrelated_changes_and_protect_deletion() {
+        let mut c=fixture();
+        save_budget_to(&c,json!({"version":1,"operations":[{"id":"bank-import","note":"initial","categoryOverride":"",
+            "natureOverride":"","date":"2026-12-11","merchant":"Banque","account":"Compte courant","amountCents":-175}],
+            "rules":[],"merchants":[],"categories":["Courses"],"imports":[]})).unwrap();
+        let create=request(10,Mutation::CreateBudgetOperation(json!({"account":"Compte courant","date":"2026-12-11",
+            "merchant":"Courses test","amountCents":-175,"category":"Courses","nature":"Variable"})));
+        let record=format!("mobile-{}",create.operation_id);
+        assert!(matches!(ingest(&mut c,&create,apply).unwrap(),Ingest::Complete{receipt:Receipt::Applied{..},..}));
+        let stale=target(&c,&record);
+        let note=request(11,budget_patch(&record,json!({"note":""}),json!({"note":"saisie sur iPhone"})));
+        let nature=request(12,budget_patch(&record,json!({"natureOverride":"Variable"}),json!({"natureOverride":"Fixe"})));
+        for e in [&note,&nature] {
+            assert!(matches!(ingest(&mut c,e,apply).unwrap(),Ingest::Complete{receipt:Receipt::Applied{..},..}));
+        }
+        let current=target(&c,&record);
+        assert_eq!(current["note"],"saisie sur iPhone");
+        assert_eq!(current["natureOverride"],"Fixe");
+        assert_eq!(current["amountCents"],-175);
+        let conflicting=request(13,budget_patch(&record,json!({"note":""}),json!({"note":"écrasement à refuser"})));
+        let delete_stale=request(14,budget_delete(&record,&stale));
+        for e in [&conflicting,&delete_stale] {
+            assert!(matches!(ingest(&mut c,e,apply).unwrap(),Ingest::Complete{receipt:Receipt::Conflict{..},..}));
+        }
+        assert_eq!(target(&c,&record),current);
+        let bank=request(15,budget_delete("bank-import",&target(&c,"bank-import")));
+        assert!(matches!(ingest(&mut c,&bank,apply).unwrap(),Ingest::Complete{receipt:Receipt::Rejected{code},..} if code=="bank_entry_protected"));
+        c.execute("INSERT INTO budget_balance_link(id,payload) VALUES(1,?1)", [json!({"source":"test",
+            "current_id":"x","savings_id":"y","cutoff":"2026-12-01","current_cents":0,
+            "savings_cents":0,"ledger_stamp":"x","applied":[record.clone()]}).to_string()]).unwrap();
+        let linked=request(16,budget_delete(&record,&current));
+        assert!(matches!(ingest(&mut c,&linked,apply).unwrap(),Ingest::Complete{receipt:Receipt::Rejected{code},..} if code=="linked_entry_protected"));
+        c.execute("DELETE FROM budget_balance_link",[]).unwrap();
+        let confirmed=request(17,budget_delete(&record,&current));
+        assert!(matches!(ingest(&mut c,&confirmed,apply).unwrap(),Ingest::Complete{receipt:Receipt::Applied{..},..}));
+        let budget=load_budget_from(&c).unwrap().unwrap();
+        assert_eq!(budget["operations"].as_array().unwrap().len(),1);
+        assert_eq!(budget["operations"][0]["id"],"bank-import");
+    }
+
     #[test]
     fn mobile_inbox_budget_and_accounts_are_independent() {
         let mut c = fixture();
