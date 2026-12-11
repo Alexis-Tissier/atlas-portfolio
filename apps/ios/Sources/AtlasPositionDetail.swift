@@ -30,6 +30,7 @@ struct AtlasPositionDetail: View {
     @State private var period = "6mo"
     @State private var candles: [Candle] = []
     @State private var chartCurrency: String?
+    @State private var loadedPeriod: String?
     @State private var selection: Int?
     @State private var pinnedIndex: Int?
     @State private var exchangeZone = AtlasChartMath.utc
@@ -85,7 +86,12 @@ struct AtlasPositionDetail: View {
                         Text("1M").tag("1mo"); Text("6M").tag("6mo"); Text("1A").tag("1y")
                     }.pickerStyle(.segmented)
                     if loading { ProgressView("Chargement du cours…") }
-                    else if !candles.isEmpty { chart; Text("Yahoo Finance · cotation brute").font(.caption).foregroundStyle(.secondary) }
+                    else if !candles.isEmpty {
+                        chart
+                        Text("Yahoo Finance · dernière bougie disponible").font(.caption).foregroundStyle(.secondary)
+                        if loadError { Text("Actualisation indisponible. Les cours précédents sont conservés.").font(.footnote).foregroundStyle(.secondary) }
+                        Button("Actualiser le cours", systemImage: "arrow.clockwise") { Task { await load() } }
+                    }
                     else {
                         if loadError { Text("Cours indisponible pour cette période.").font(.footnote).foregroundStyle(.secondary) }
                         Button(loadError ? "Réessayer" : "Charger le cours") { Task { await load() } }
@@ -264,7 +270,9 @@ struct AtlasPositionDetail: View {
               let component = symbol.addingPercentEncoding(withAllowedCharacters: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-.^=_"))),
               let url = URL(string: "https://query1.finance.yahoo.com/v8/finance/chart/\(component)?range=\(period)&interval=1d") else { return }
         let id = UUID(); request = id
-        selection = nil; pinnedIndex = nil; candles = []; loading = true; didRequest = true; loadError = false
+        selection = nil; pinnedIndex = nil
+        if loadedPeriod != period { candles = []; chartCurrency = nil }
+        loading = true; didRequest = true; loadError = false
         do {
             var req = URLRequest(url: url, timeoutInterval: 12)
             req.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
@@ -285,6 +293,7 @@ struct AtlasPositionDetail: View {
             guard !next.isEmpty else { throw AtlasError.invalid }
             exchangeZone = zone
             candles = next
+            loadedPeriod = period
             chartCurrency = history.meta?.currency
         } catch { if request == id { loadError = true } }
         if request == id { loading = false }
