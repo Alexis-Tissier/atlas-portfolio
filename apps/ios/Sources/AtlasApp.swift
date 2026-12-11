@@ -63,6 +63,14 @@ struct AtlasRoot: View {
         #endif
         return [:]
     }
+    private var classifyBudgetConflict: ((String, AtlasBudgetConflict) async throws -> Void)? {
+        #if ATLAS_DRAFT_SYNC_UPLOADS
+        if let pair = writePair, pair.2 == writeBinding, pair.1.canEditBudget {
+            return { id, conflict in try await keepPCBudgetVersion(id: id, conflict: conflict) }
+        }
+        #endif
+        return nil
+    }
     private func writeAction(_ kind: AtlasWriteSheetKind, _ id: String) -> AtlasWriteButton {
         AtlasWriteButton(title: kind.title, id: id) { activeWrite = kind }
     }
@@ -131,7 +139,7 @@ struct AtlasRoot: View {
                 .tabItem { Label(AtlasTab.performance.name, systemImage: AtlasTab.performance.icon) }.tag(AtlasTab.performance)
             NavigationStack {
                 AtlasBudget(snapshot: snapshot, hidden: hidden, editRecords: budgetEditRecords,
-                            conflicts: shownBudgetConflicts, submitBudgetEdit: writeHandler)
+                            conflicts: shownBudgetConflicts, submitBudgetEdit: writeHandler, keepPCForBudget: classifyBudgetConflict)
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
                             if writeHandler != nil { writeAction(.budget, "atlasAddBudgetOperation") }
@@ -389,7 +397,8 @@ struct AtlasRoot: View {
                     }
                 ))
                 if writeBinding == pair.2 && writePendingCount > 0 {
-                    LabeledContent("Saisies non intégrées", value: String(writePendingCount))
+                    let queued = max(0, writePendingCount - writeConflicts - writeUnavailable)
+                    LabeledContent("En attente du PC", value: String(queued))
                     if writeConflicts > 0 { Text("\(writeConflicts) à vérifier dans Atlas Windows. Aucune version n’est remplacée.").font(.footnote) }
                     if writeUnavailable > 0 { Text("\(writeUnavailable) refusées par le PC. Les saisies sont conservées sur l’iPhone.").font(.footnote) }
                 }
@@ -417,7 +426,7 @@ struct AtlasRoot: View {
         let staged = try await queue.enqueue(intent, datasetId: pair.1.datasetId,
                                              operationId: UUID().uuidString.lowercased(), phrase: sessionPhrase)
         // The form success means persisted on this iPhone, never received or applied on the PC.
-        writePendingCount = (try? await queue.count(datasetId: pair.1.datasetId)) ?? (writePendingCount + 1)
+        writePendingCount += 1
         Task {
             // Let the new intent go first; it should not wait behind older queued
             // items. This task affects availability, not whether the form saved.
@@ -425,6 +434,24 @@ struct AtlasRoot: View {
                 try? await AtlasFileSync.shared.publishWriteIntent(staged, expected: pair.0)
             }
             await flushDraftWrites()
+        }
+    }
+
+    @MainActor private func keepPCBudgetVersion(id: String, conflict: AtlasBudgetConflict) async throws {
+        guard phase == .active, let pair = writePair, pair.2 == writeBinding, pair.1.canEditBudget else {
+            throw AtlasQueueError.invalidEnvelope
+        }
+        let queue = try AtlasPendingQueue.appLocal()
+        try await queue.keepPCVersion(authenticated: pair.1, budgetId: id,
+                                      operationId: conflict.operationId, revision: conflict.revision, phrase: sessionPhrase)
+        // State is refreshed from protected local classifications, not guessed from a financial row.
+        let result = try await queue.resolve(authenticated: pair.1, phrase: sessionPhrase)
+        let total = try await queue.count(datasetId: pair.1.datasetId)
+        if writePair?.2 == pair.2, writeBinding == pair.2 {
+            writePendingCount = max(0, total - result.dismissed.count)
+            writeConflicts = result.conflicts.count
+            writeUnavailable = result.rejections.count
+            budgetConflicts = result.budgetConflicts
         }
     }
 
@@ -445,8 +472,8 @@ struct AtlasRoot: View {
             writeConflicts = results.conflicts.count
             budgetConflicts = results.budgetConflicts
             writeUnavailable = results.rejections.count
-            writePendingCount = try await queue.count(datasetId: eligible.1.datasetId)
-            let excluded = Set(results.conflicts.keys).union(results.rejections.keys)
+            writePendingCount = max(0, try await queue.count(datasetId: eligible.1.datasetId) - results.dismissed.count)
+            let excluded = Set(results.conflicts.keys).union(results.rejections.keys).union(results.dismissed)
             var cursor = writePublishCursor
             var page = try await queue.pending(datasetId: eligible.1.datasetId, afterOperationId: cursor, limit: 32)
             if page.isEmpty && cursor != nil {
