@@ -68,7 +68,7 @@ pub fn apply(c:&Transaction<'_>,id:String,raw:&Value)->Result<Receipt,String>{
     let Ok(batch)=serde_json::from_value::<Import>(raw.clone()) else {return Ok(bad());};
     let label=batch.name.trim();let account=batch.account.trim();
     if label.is_empty() || account.is_empty() || !allowed(label,200) || label.contains(['\\','/']) ||
-        !allowed(account,100) || !(1..=100).contains(&batch.rows.len()) ||
+        !allowed(account,100) || !(1..=2500).contains(&batch.rows.len()) ||
         batch.rules.len()>100 || batch.merchants.len()>100 || batch.categories.len()>100 || batch.internal_duplicates>1_000_000 ||
         batch.categories.iter().any(|x|x.trim().is_empty()|| !allowed(x,180)) {
         return Ok(bad());

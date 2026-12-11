@@ -27,7 +27,7 @@ fn existing(c:&Transaction<'_>,t:&StoredTransaction)->Result<usize,String>{
 pub fn import(c:&Transaction<'_>,id:String,raw:&Value)->Result<Receipt,String>{
     let bad=||super::rejected("invalid_transaction_import");
     let Ok(batch)=serde_json::from_value::<Batch>(raw.clone()) else {return Ok(bad());};
-    if batch.rows.is_empty() || batch.rows.len()>100 {return Ok(bad());}
+    if batch.rows.is_empty() || batch.rows.len()>2500 {return Ok(bad());}
     let mut rows=Vec::new();
     for (i,t) in batch.rows.into_iter().enumerate(){
         if !super::date_valid(c,&t.date) || t.note.as_ref().is_some_and(|s|!super::safe_text(s,500))

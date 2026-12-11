@@ -14,6 +14,8 @@ mod budget_import;
 pub mod mobile_budget_link;
 #[path="mobile_market.rs"]
 pub mod mobile_market;
+#[path="large_import.rs"]
+mod large_import;
 
 // Compiled in tests only while the real file reader and mobile forms are being wired.
 use crate::{
@@ -91,6 +93,8 @@ pub fn apply(c: &Transaction<'_>, packet: &Envelope) -> Result<Receipt, String> 
         Mutation::ConfigureBudgetLink(input) => mobile_budget_link::configure(c,id,input),
         Mutation::ApplyBudgetLink(input) => mobile_budget_link::apply(c,id,input),
         Mutation::RequestMarketUpdate(input) => mobile_market::request(c,id,input),
+        Mutation::StageImportPart(input) => large_import::stage(c,id,&packet.device_id,input),
+        Mutation::CommitImport(input) => large_import::finish(c,id,&packet.device_id,input),
         Mutation::CreateBudgetOperation(input) => {
             let Ok(b) = serde_json::from_value::<BudgetOperation>(input.clone()) else {
                 return Ok(rejected("invalid_budget_entry"));
