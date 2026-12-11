@@ -181,7 +181,7 @@ struct AtlasTransactionEditSheet: View {
                     else { Text(trade.date).font(.footnote).foregroundStyle(.secondary) }
                 }
                 if canEditMoney {
-                    Section("Transaction") {
+                    Section {
                         Picker("Type", selection: $kind) {
                             ForEach(Self.kinds.keys.sorted(), id: \.self) { Text(Self.kinds[$0] ?? $0).tag($0) }
                         }
@@ -197,7 +197,7 @@ struct AtlasTransactionEditSheet: View {
                             if ["fee","dividend"].contains(kind) { securityPicker }
                             decimalField("Montant (€)", value: $amount)
                         }
-                    } footer: { Text("Atlas modifie le journal uniquement, jamais un ordre du courtier.") }
+                    } header: { Text("Transaction") } footer: { Text("Atlas modifie le journal uniquement, jamais un ordre du courtier.") }
                 }
                 TextField("Note", text: $note, axis: .vertical).lineLimit(1...4)
                 if baseline.valid && baseline.canDelete {
