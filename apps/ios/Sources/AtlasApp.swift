@@ -18,6 +18,46 @@ struct AtlasRoot: View {
     // Missing in normal builds until the integration is verified.
     var onWrite: ((AtlasWriteIntent) async throws -> Void)? = nil
     @State private var activeWrite: AtlasWriteSheetKind?
+    @State private var localJournalDataset: String?
+    @State private var localJournal = AtlasPendingQueue.TransactionPage()
+    @State private var localJournalGeneration = UUID()
+
+    private var localJournalCapability: AtlasMobileWriteCapability? {
+        guard !demo && vaultReady && !sessionPhrase.isEmpty,
+              let cap = snapshot.extras?.mobileSync, cap.valid else { return nil }
+        return cap
+    }
+    private var visibleLocalJournal: AtlasPendingQueue.TransactionPage {
+        guard let cap = localJournalCapability, cap.datasetId == localJournalDataset else { return .init() }
+        var result = localJournal
+        let live = Dictionary(grouping: cap.receipts, by: \.operationId)
+        result.rows = result.rows.compactMap { row -> AtlasLocalTransaction? in
+            guard let receipt = live[row.id]?.filter({ row.deviceId == nil || $0.deviceId == row.deviceId }).max(by: { $0.revision < $1.revision }) else { return row }
+            if receipt.receipt.state == .applied { return nil }
+            var value = row
+            value.status = receipt.receipt.state == .rejected ? .rejected : .conflict
+            return value
+        }
+        return result
+    }
+
+    @MainActor private func loadLocalJournal() async {
+        let generation = UUID()
+        localJournalGeneration = generation
+        guard let capability = localJournalCapability else {
+            localJournalDataset = nil; localJournal = .init(); return
+        }
+        if localJournalDataset != capability.datasetId {
+            localJournalDataset = capability.datasetId; localJournal = .init()
+        }
+        let phrase = sessionPhrase
+        guard let queue = try? AtlasPendingQueue.appLocal(),
+              let page = try? await queue.recentTransactions(authenticated: capability, phrase: phrase),
+              !Task.isCancelled, generation == localJournalGeneration,
+              localJournalCapability?.datasetId == capability.datasetId, sessionPhrase == phrase else { return }
+        localJournal = page
+    }
+
     private enum RecordTarget: Identifiable {
         case account(AtlasAccount), trade(AtlasTrade), newAsset, asset(AtlasAsset), budgetSettings, newSecurity, transactionImport, bankImport, budgetLink, marketTasks
         var id: String {
@@ -195,7 +235,8 @@ struct AtlasRoot: View {
                 .tabItem { Label(AtlasTab.positions.name, systemImage: AtlasTab.positions.icon) }.tag(AtlasTab.positions)
             NavigationStack {
                 AtlasTrades(snapshot: snapshot, hidden: hidden, editableTransactionIDs: Set(editableTransactions.keys),
-                            onEditTransaction: writeHandler == nil ? nil : { activeRecord = .trade($0) })
+                            onEditTransaction: writeHandler == nil ? nil : { activeRecord = .trade($0) },
+                            localJournal: visibleLocalJournal, localSecurities: securityChoices)
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
                             if writeHandler != nil {
@@ -327,6 +368,9 @@ struct AtlasRoot: View {
             }
         }
         .onAppear { loadVaultStatus() }
+        .task(id: localJournalCapability.map { $0.datasetId + ":" + String(describing: snapshot.created) }) {
+            await loadLocalJournal()
+        }
         .task(id: phase) {
             #if DEBUG && targetEnvironment(simulator)
             if ProcessInfo.processInfo.arguments.contains("--atlas-paired-forms-test") { return }
@@ -535,6 +579,7 @@ struct AtlasRoot: View {
     }
     private func lock() {
         AtlasKeychain.clear()
+        localJournalGeneration = UUID(); localJournalDataset = nil; localJournal = .init()
         snapshot = .demo; demo = true; password = ""; sessionPhrase = ""
         pending = nil; importedSource = nil; error = ""; isLocalUnlock = false
     }
@@ -697,6 +742,17 @@ struct AtlasRoot: View {
         }
         let uuids=packets.map{_ in UUID().uuidString.lowercased()}
         let saved=try await queue.enqueueGroup(packets,datasetId:pair.1.datasetId,ids:uuids,phrase:phrase)
+        if localJournalCapability?.datasetId == pair.1.datasetId, sessionPhrase == phrase, let item = saved.first,
+           let row = AtlasLocalTransaction(id: item.operationId, deviceId: item.deviceId, mutation: intent) {
+            localJournalGeneration = UUID()
+            if localJournalDataset != pair.1.datasetId { localJournalDataset = pair.1.datasetId; localJournal = .init() }
+            localJournal.rows.insert(row, at: 0)
+            if localJournal.rows.count > 24 {
+                localJournal.rows = Array(localJournal.rows.prefix(24))
+                localJournal.limited = true
+            }
+        }
+
         // The form success means persisted on this iPhone, never received or applied on the PC.
         if writePair?.2==pair.2 && writeBinding==pair.2 {writePendingCount+=saved.count}
         Task {
