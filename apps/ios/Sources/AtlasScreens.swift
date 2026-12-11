@@ -166,6 +166,9 @@ struct AtlasHome: View {
     var onAddAccount: (() -> Void)? = nil
     var onEditAccount: ((AtlasAccount) -> Void)? = nil
     var editableAccountIDs: Set<String> = []
+    var onAddAsset: (() -> Void)? = nil
+    var onEditAsset: ((AtlasAsset) -> Void)? = nil
+    var editableAssetIDs: Set<String> = []
     @Environment(\.colorScheme) var scheme
     var fmt: AtlasFormat { .init(hidden: hidden) }
 
@@ -191,15 +194,17 @@ struct AtlasHome: View {
                     }
                 }
                 VStack(alignment: .leading, spacing: 11) {
-                    sectionTitle("Biens personnels", detail: nil)
+                    HStack(spacing: 8) {
+                        sectionTitle("Biens personnels", detail: nil)
+                        if let onAddAsset { AtlasWriteButton(title: "Ajouter un bien", id: "atlasAddAsset", action: onAddAsset) }
+                    }
                     if let extras = snapshot.extras, !extras.assets.isEmpty {
                         VStack(spacing: 12) {
                             ForEach(extras.assets) { asset in
-                                HStack(alignment: .center, spacing: 11) {
-                                    AtlasGlyph(icon: asset.kind == "Immobilier" ? "building.2.fill" : "car.side.fill", tint: AtlasTheme.brand)
-                                    ValueRow(title: asset.name, value: fmt.money(asset.net),
-                                             detail: asset.kind + (asset.included ? " · Inclus" : " · Hors patrimoine"))
-                                }
+                                if let onEditAsset, editableAssetIDs.contains(asset.id) {
+                                    Button { onEditAsset(asset) } label: { assetRow(asset) }.buttonStyle(.plain)
+                                        .accessibilityHint("Modifier ce bien")
+                                } else { assetRow(asset) }
                                 if asset.id != extras.assets.last?.id { Divider().padding(.leading, 50) }
                             }
                         }.padding(15).modifier(AtlasSurface())
@@ -223,6 +228,14 @@ struct AtlasHome: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    private func assetRow(_ asset: AtlasAsset) -> some View {
+        HStack(alignment: .center, spacing: 11) {
+            AtlasGlyph(icon: asset.kind == "Immobilier" ? "building.2.fill" : "car.side.fill", tint: AtlasTheme.brand)
+            ValueRow(title: asset.name, value: fmt.money(asset.net),
+                     detail: asset.kind + (asset.included ? " · Inclus" : " · Hors patrimoine"))
+        }
+        .contentShape(Rectangle())
+    }
     private func sectionTitle(_ title: String, detail: String?) -> some View {
         HStack {
             Text(title).font(.system(.title3, design: .rounded, weight: .bold)).accessibilityAddTraits(.isHeader)
