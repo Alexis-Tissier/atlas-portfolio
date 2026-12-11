@@ -7,9 +7,14 @@ struct AtlasMobileWriteCapability: Codable, Equatable {
     let receipts: [AtlasMobileReceipt]
     let features: [String]
     let budgetEditRecords: [String: AtlasBudgetEditRecord]
+    let accountEditRecords: [String: AtlasAccountEditRecord]
+    let transactionEditRecords: [String: AtlasTransactionEditRecord]
+    let securityCatalogue: [AtlasMobileSecurity]
+    var canEditAccounts: Bool { valid && features.contains("account_edit_v1") }
+    var canEditTransactions: Bool { valid && features.contains("transaction_edit_v1") }
     var canEditBudget: Bool { valid && features.contains("budget_edit_v1") }
 
-    private enum Key: CodingKey { case datasetId, protocolVersion, receipts, features, budgetEditRecords }
+    private enum Key: CodingKey { case datasetId, protocolVersion, receipts, features, budgetEditRecords, accountEditRecords, transactionEditRecords, securityCatalogue }
 
     // A malformed or future capability must disable writes, not block reading the
     // rest of an otherwise valid snapshot.
@@ -21,8 +26,11 @@ struct AtlasMobileWriteCapability: Codable, Equatable {
             datasetId = id; protocolVersion = version; receipts = entries
             features = (try? c.decode([String].self, forKey: .features)) ?? []
             budgetEditRecords = (try? c.decode([String:AtlasBudgetEditRecord].self, forKey: .budgetEditRecords)) ?? [:]
+            accountEditRecords = (try? c.decode([String:AtlasAccountEditRecord].self, forKey: .accountEditRecords)) ?? [:]
+            transactionEditRecords = (try? c.decode([String:AtlasTransactionEditRecord].self, forKey: .transactionEditRecords)) ?? [:]
+            securityCatalogue = (try? c.decode([AtlasMobileSecurity].self, forKey: .securityCatalogue)) ?? []
         } else {
-            datasetId = ""; protocolVersion = 0; receipts = []; features = []; budgetEditRecords = [:]
+            datasetId = ""; protocolVersion = 0; receipts = []; features = []; budgetEditRecords = [:]; accountEditRecords = [:]; transactionEditRecords = [:]; securityCatalogue = []
         }
     }
 
