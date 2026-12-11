@@ -285,6 +285,7 @@ mod tests {
         assert_eq!(target(&c,&record),current);
         let bank=request(15,budget_delete("bank-import",&target(&c,"bank-import")));
         assert!(matches!(ingest(&mut c,&bank,apply).unwrap(),Ingest::Complete{receipt:Receipt::Rejected{code},..} if code=="bank_entry_protected"));
+        crate::budget_link_table(&c).unwrap();
         c.execute("INSERT INTO budget_balance_link(id,payload) VALUES(1,?1)", [json!({"source":"test",
             "current_id":"x","savings_id":"y","cutoff":"2026-12-01","current_cents":0,
             "savings_cents":0,"ledger_stamp":"x","applied":[record.clone()]}).to_string()]).unwrap();
