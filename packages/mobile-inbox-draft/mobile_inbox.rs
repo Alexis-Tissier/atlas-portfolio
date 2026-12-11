@@ -44,6 +44,7 @@ pub enum Mutation {
     ImportBudget(Value),
     ConfigureBudgetLink(Value),
     ApplyBudgetLink(Value),
+    RequestMarketUpdate(Value),
     PatchRecord(Patch),
     DeleteRecord(DeleteRecord),
     ReplaceRecord(ReplaceRecord),

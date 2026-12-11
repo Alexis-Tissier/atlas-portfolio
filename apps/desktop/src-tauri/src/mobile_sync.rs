@@ -135,10 +135,12 @@ mod platform {
         let mut next = status()?;
         let kind=if action=="publish" && next.paired { "publish_v2" } else { action };
         let body=if kind=="publish_v2" {
-            let view=crate::open_database().ok().and_then(|db|
-                db.unchecked_transaction().ok().and_then(|snapshot|
-                    mobile_inbox_bridge::mobile_budget_link::snapshot(&snapshot).ok()));
-            view.map(|link|json!({"budgetLink":link}))
+            crate::open_database().ok().and_then(|db| {
+                let snapshot=db.unchecked_transaction().ok()?;
+                let link=mobile_inbox_bridge::mobile_budget_link::snapshot(&snapshot).ok();
+                let market=mobile_inbox_bridge::mobile_market::projection(&snapshot).ok();
+                Some(json!({"budgetLink":link,"marketTasks":market}))
+            })
         }else{body};
         let result = launch(&exe, &db, &config, kind, body);
         match result {
@@ -206,6 +208,26 @@ mod platform {
     }
 
     pub fn start(app: tauri::AppHandle) {
+        // Market maintenance is explicitly requested and may take a long time.
+        // Do not block routine iCloud ingestion or publishing on a provider.
+        thread::spawn(move || loop {
+            thread::sleep(Duration::from_secs(8));
+            if !status().is_ok_and(|s|s.enabled&&s.paired) {continue;}
+            let Ok(path)=crate::database_path() else {continue;};
+            let Ok(view)=Connection::open_with_flags(&path,OpenFlags::SQLITE_OPEN_READ_ONLY) else {continue;};
+            let due=view.query_row("SELECT EXISTS(SELECT 1 FROM mobile_market_task
+                WHERE state='waiting' OR (state='running' AND changed_at<CAST(strftime('%s','now') AS INTEGER)-1800))",
+                [],|r|r.get::<_,bool>(0)).unwrap_or(false);
+            if !due {continue;}
+            drop(view);
+            let Ok(mut db)=crate::open_database() else {continue;};
+            if !status().is_ok_and(|s|s.enabled&&s.paired) {continue;}
+            let _=mobile_inbox_bridge::mobile_market::run_next(&mut db,|kind|match kind {
+                "quotes"=>crate::update_open_position_prices().map(|s|(s.updated_count,s.error_count)),
+                "history"=>crate::backfill_history().map(|s|(s.imported,s.errors.len())),
+                _=>Err("unsupported_market_task".into()),
+            });
+        });
         thread::spawn(move || {
             let mut observer: Option<Connection> = None;
             let mut last_version = None;

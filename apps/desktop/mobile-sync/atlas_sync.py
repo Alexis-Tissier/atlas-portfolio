@@ -100,6 +100,10 @@ def perform(action, db, config, request, protector=dpapi, publisher=publish, mat
             if isinstance(link, dict) and set(link) == {"settings", "preview"} and "mobileSync" in extras:
                 extras["mobileSync"]["features"].append("budget_link_v1")
                 extras["mobileSync"]["budgetLink"] = link
+            market = request.get("marketTasks")
+            if isinstance(market, dict) and set(market) <= {"quotes", "history"} and "mobileSync" in extras:
+                extras["mobileSync"]["features"].append("market_maintenance_v1")
+                extras["mobileSync"]["marketTasks"] = market
         publisher = lambda path, folder, phrase: publish(
             path, folder, phrase, snapshot=lambda path: snapshot_from(path, extend_with_local_preview))
     if action == "disable":
