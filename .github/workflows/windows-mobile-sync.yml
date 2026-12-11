@@ -1,0 +1,45 @@
+name: Atlas Windows iCloud sync
+on:
+  push:
+    branches: [atlas-windows-icloud-sync]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+      - run: python -m pip install cryptography==45.0.7 pyinstaller==6.15.0
+      - run: python -m PyInstaller --clean --noconfirm --onefile --name atlas-sync --distpath apps/desktop/src-tauri/resources apps/desktop/mobile-sync/atlas_sync.py
+      - shell: pwsh
+        run: |
+          $env:ATLAS_SYNC_EXE = (Resolve-Path apps/desktop/src-tauri/resources/atlas-sync.exe).Path
+          python -m unittest discover -s apps/desktop/mobile-sync -p 'test_*.py'
+      - run: npm ci
+        working-directory: apps/desktop
+      - run: npm run check
+        working-directory: apps/desktop
+      - run: node --experimental-strip-types --test tests/*.test.mjs
+        working-directory: apps/desktop
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --lib signature_history_tests
+        working-directory: apps/desktop
+      - run: npm run tauri build -- --bundles nsis
+        working-directory: apps/desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Atlas-Windows-0.1.20-icloud
+          path: apps/desktop/src-tauri/target/release/bundle/nsis/*setup.exe
+          if-no-files-found: error

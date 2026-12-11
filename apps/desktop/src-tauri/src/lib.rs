@@ -1,3 +1,5 @@
+mod mobile_sync;
+
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -5655,7 +5657,14 @@ fn save_csv_file(filename: String, content: String) -> Result<String, String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            mobile_sync::start(app.handle().clone());
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
+            mobile_sync::atlas_mobile_sync_status,
+            mobile_sync::atlas_mobile_sync_configure,
+            mobile_sync::atlas_mobile_sync_run,
             get_accounts,
             create_account,
             update_account,
