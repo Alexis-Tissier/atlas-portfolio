@@ -39,6 +39,8 @@ import Foundation
             if features { obj["features"] = ["budget_edit_v1"] }
             return try JSONDecoder().decode(AtlasMobileWriteCapability.self, from: JSONSerialization.data(withJSONObject: obj))
         }
+        let unresolvedOperation = "4e6b288f-2118-41bd-b563-414a4a232128"
+        _ = try await queue.enqueue(mutation, datasetId: dataset, operationId: unresolvedOperation, phrase: phrase)
         let old = try capability(false)
         let current = try capability(true)
         precondition(old.valid && !old.canEditBudget && current.canEditBudget)
@@ -48,6 +50,28 @@ import Foundation
         let marker = folder.appendingPathComponent(dataset).appendingPathComponent("Receipts").appendingPathComponent(operation + ".json")
         let metadata = try String(contentsOf: marker, encoding: .utf8)
         precondition(!metadata.contains("SERVER CURRENT TEST") && !metadata.contains("SERVER PROPOSED TEST"))
-        print("Verified budget patch/delete wire types, gates, blank values, authenticated conflict projection.")
+        do {
+            try await queue.keepPCVersion(authenticated: current, budgetId: "row", operationId: unresolvedOperation, revision: 1, phrase: phrase)
+            preconditionFailure("An unacknowledged operation was classified")
+        } catch AtlasQueueError.invalidEnvelope {}
+        do {
+            try await queue.keepPCVersion(authenticated: current, budgetId: "other", operationId: operation, revision: 1, phrase: phrase)
+            preconditionFailure("The wrong record was classified")
+        } catch AtlasQueueError.invalidEnvelope {}
+        let cloud = folder.appendingPathComponent("simulated-cloud")
+        try FileManager.default.createDirectory(at: cloud, withIntermediateDirectories: true)
+        let published = cloud.appendingPathComponent(operation + ".atlasop")
+        try pending.encrypted.write(to: published)
+        try await queue.keepPCVersion(authenticated: current, budgetId: "row", operationId: operation, revision: 1, phrase: phrase)
+        let relaunched = AtlasPendingQueue(root: folder)
+        let refreshed = try await relaunched.resolve(authenticated: current, phrase: phrase)
+        let count = try await relaunched.count(datasetId: dataset)
+        let publishedBytes = try Data(contentsOf: published)
+        precondition(refreshed.dismissed == [operation] && refreshed.budgetConflicts.isEmpty && refreshed.conflicts.isEmpty)
+        precondition(count == 2 && count - refreshed.dismissed.count == 1)
+        precondition(publishedBytes == pending.encrypted)
+        let confirmed = try await relaunched.pending(datasetId: dataset)
+        precondition(confirmed.count == 2 && confirmed.first { $0.operationId == operation } == pending)
+        print("Verified budget wire types, authenticated conflict projection and local-only classification.")
     }
 }
