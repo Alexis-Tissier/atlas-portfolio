@@ -6,6 +6,7 @@ actor AtlasPendingQueue {
     struct Pending: Equatable {
         let operationId: String
         let encrypted: Data
+        var deviceId: String? = nil
     }
 
     private let root: URL
@@ -67,12 +68,12 @@ actor AtlasPendingQueue {
             guard try AtlasWriteCrypto.open(old, phrase: phrase) == envelope else {
                 throw AtlasQueueError.invalidEnvelope
             }
-            return Pending(operationId: operationId, encrypted: old)
+            return Pending(operationId: operationId, encrypted: old, deviceId: device)
         }
         guard try pendingFiles(folder).count < maxPending else { throw AtlasQueueError.oversized }
         let encrypted = try AtlasWriteCrypto.seal(envelope, phrase: phrase)
         try encrypted.write(to: url, options: secureWrite)
-        return Pending(operationId: operationId, encrypted: encrypted)
+        return Pending(operationId: operationId, encrypted: encrypted, deviceId: device)
     }
 
     func count(datasetId: String) throws -> Int {
@@ -96,6 +97,42 @@ actor AtlasPendingQueue {
             Pending(operationId: url.deletingPathExtension().lastPathComponent,
                     encrypted: try readEnvelopeBytes(url))
         }
+    }
+
+
+    struct TransactionPage: Equatable {
+        var rows: [AtlasLocalTransaction] = []
+        var limited = false
+    }
+
+    /// Read-only presentation from the authenticated local dataset, independent of iCloud access.
+    /// Bound PBKDF2 work even when a large import leaves many queued envelopes.
+    func recentTransactions(authenticated capability: AtlasMobileWriteCapability, phrase: String) throws -> TransactionPage {
+        guard capability.valid else { throw AtlasQueueError.invalidEnvelope }
+        let folder = root.appendingPathComponent(capability.datasetId, isDirectory: true)
+        guard files.fileExists(atPath: folder.path) else { return TransactionPage() }
+        let device = try localDevice()
+        let live = capability.receipts.filter { $0.deviceId == device }
+        let latest = Dictionary(live.map { ($0.operationId, $0) }, uniquingKeysWith: { $0.revision >= $1.revision ? $0 : $1 })
+        let candidates = try pendingFiles(folder).map { url in
+            (url, (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast)
+        }.sorted { a, b in a.1 == b.1 ? a.0.lastPathComponent > b.0.lastPathComponent : a.1 > b.1 }
+        let eligible = candidates.filter { latest[$0.0.deletingPathExtension().lastPathComponent]?.receipt.state != .applied }
+        let limit = 24
+        let rows = eligible.prefix(limit).compactMap { item -> AtlasLocalTransaction? in
+            let url = item.0
+            let id = url.deletingPathExtension().lastPathComponent
+            guard let data = try? readEnvelopeBytes(url), let e = try? AtlasWriteCrypto.open(data, phrase: phrase),
+                  e.datasetId == capability.datasetId && e.deviceId == device && e.operationId == id else { return nil }
+            let marker = folder.appendingPathComponent("Receipts", isDirectory: true).appendingPathComponent(id + ".json")
+            let old = readReceipt(marker).flatMap { $0.deviceId == device && $0.operationId == id ? $0 : nil }
+            let remote = latest[id]
+            let state = (remote?.revision ?? -1) >= (old?.revision ?? -1) ? remote?.receipt.state : old?.receipt.state
+            guard state != .applied else { return nil }
+            return AtlasLocalTransaction(id: id, deviceId: device, mutation: e.mutation,
+                status: state == .rejected ? .rejected : state == .conflict ? .conflict : .pending)
+        }
+        return TransactionPage(rows: rows, limited: eligible.count > limit)
     }
 
     struct ReceiptProgress: Equatable {
