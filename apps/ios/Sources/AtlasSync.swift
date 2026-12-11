@@ -2,45 +2,20 @@ import BackgroundTasks
 import CryptoKit
 import Foundation
 
-struct AtlasSyncSource: Codable, Equatable, Sendable {
-    let bookmark: Data
-    let filename: String
-    let folder: Bool
-
-    static func make(from url: URL, filename: String? = nil) throws -> Self {
-        let name = filename ?? url.lastPathComponent
-        guard valid(name) else { throw AtlasSyncError.name }
-        guard url.startAccessingSecurityScopedResource() else { throw AtlasSyncError.access }
-        defer { url.stopAccessingSecurityScopedResource() }
-        let bookmark = try url.bookmarkData(options: [.minimalBookmark], includingResourceValuesForKeys: nil, relativeTo: nil)
-        return Self(bookmark: bookmark, filename: name, folder: filename != nil)
-    }
-
-    static func valid(_ name: String) -> Bool {
-        AtlasCopyUpdate.acceptableFilename(name)
-    }
-}
-
-enum AtlasSyncError: LocalizedError {
-    case name, access, downloading, unavailable
-    var errorDescription: String? {
-        switch self {
-        case .name: return "Choisis le nom d’un fichier .atlasenc dans ce dossier."
-        case .access: return "L’accès à la source a expiré. Sélectionne à nouveau le fichier ou le dossier dans Fichiers."
-        case .downloading: return "iCloud prépare le téléchargement. La copie locale reste disponible."
-        case .unavailable: return "La source est indisponible. La copie locale n’a pas changé."
-        }
-    }
-}
-
 actor AtlasFileSync {
     static let shared = AtlasFileSync()
     static let identifier = "com.atlasportfolio.mobile.file-refresh"
     static let interval: TimeInterval = 600
 
     enum Outcome: Equatable, Sendable {
-        case notConfigured, unchanged, staged, unavailable(String)
+        case notConfigured, unchanged, staged, downloading, unavailable(String)
     }
+
+    private(set) var sourceLastModified: Date?
+
+    func lastReadDate() -> Date? { sourceLastModified }
+
+    private func resetReadDate() { sourceLastModified = nil }
 
     private func dir() throws -> URL {
         let fm = FileManager.default
@@ -64,14 +39,20 @@ actor AtlasFileSync {
     func follow(_ source: AtlasSyncSource, accepted: Data? = nil) throws {
         guard AtlasSyncSource.valid(source.filename) else { throw AtlasSyncError.name }
         if self.source() != source {
+            resetReadDate()
             try? FileManager.default.removeItem(at: item("pending.atlasenc"))
             try? FileManager.default.removeItem(at: item("accepted.sha256"))
         }
-        try JSONEncoder().encode(source).write(to: item("source.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        try storeSource(source)
         if let accepted { try markHandled(accepted) }
     }
 
+    private func storeSource(_ source: AtlasSyncSource) throws {
+        try JSONEncoder().encode(source).write(to: item("source.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
     func stop() {
+        resetReadDate()
         for name in ["source.json", "pending.atlasenc", "accepted.sha256"] {
             try? FileManager.default.removeItem(at: item(name))
         }
@@ -110,26 +91,27 @@ actor AtlasFileSync {
     func publishWriteIntent(_ pending: AtlasPendingQueue.Pending, expected: AtlasSyncSource) throws {
         try Task.checkCancellation()
         guard expected.folder, source() == expected else { throw AtlasSyncError.access }
-        var stale = false
-        let folder = try URL(resolvingBookmarkData: expected.bookmark, options: [.withoutUI],
-                             relativeTo: nil, bookmarkDataIsStale: &stale)
-        guard !stale, folder.startAccessingSecurityScopedResource() else { throw AtlasSyncError.access }
-        defer { folder.stopAccessingSecurityScopedResource() }
-        try AtlasMobileInboxTransport.send(pending, scopedFolder: folder)
+        try expected.withAuthorizedRoot(persist: storeSource) { folder in
+            try Task.checkCancellation()
+            try AtlasMobileInboxTransport.send(pending, scopedFolder: folder)
+        }
     }
     #endif
 
     func check() -> Outcome {
+        resetReadDate()
         guard let source = source() else { return .notConfigured }
         do {
             try Task.checkCancellation()
-            var stale = false
-            let root = try URL(resolvingBookmarkData: source.bookmark, options: [.withoutUI], relativeTo: nil, bookmarkDataIsStale: &stale)
-            guard !stale, root.startAccessingSecurityScopedResource() else { throw AtlasSyncError.access }
-            defer { root.stopAccessingSecurityScopedResource() }
-            let url = source.folder ? root.appendingPathComponent(source.filename, isDirectory: false) : root
-            let candidate = try Self.readEnvelope(url)
+            let result = try source.withAuthorizedRoot(persist: storeSource) { root in
+                let url = try source.envelopeURL(in: root)
+                let candidate = try Self.readEnvelope(url)
+                let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+                return (bytes: candidate, modified: modified)
+            }
             try Task.checkCancellation()
+            let candidate = result.bytes
+            sourceLastModified = result.modified
             let digest = Data(SHA256.hash(data: candidate))
             let accepted = try? Data(contentsOf: item("accepted.sha256"))
             if accepted == digest || loadCandidate() == candidate { return .unchanged }
@@ -137,6 +119,8 @@ actor AtlasFileSync {
             return .staged
         } catch is CancellationError {
             return .unchanged
+        } catch AtlasSyncError.downloading {
+            return .downloading
         } catch let error as AtlasSyncError {
             return .unavailable(error.localizedDescription)
         } catch {
@@ -146,7 +130,8 @@ actor AtlasFileSync {
 
     static func readEnvelope(_ source: URL) throws -> Data {
         guard source.isFileURL, AtlasSyncSource.valid(source.lastPathComponent) else { throw AtlasSyncError.name }
-        let metadata = try source.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey])
+        let metadata = try source.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey, .isSymbolicLinkKey])
+        guard metadata.isSymbolicLink != true else { throw AtlasSyncError.access }
         if metadata.isUbiquitousItem == true,
            let status = metadata.ubiquitousItemDownloadingStatus, status != .current {
             try FileManager.default.startDownloadingUbiquitousItem(at: source)

@@ -16,8 +16,35 @@ import Foundation
              merchant: "Dépense confidentielle", amountCents: -2199, category: "Courses", nature: "Variable", note: nil))
         let pending = try await queue.enqueue(mutation, datasetId: dataset, operationId: operation, phrase: phrase)
         let opened = try AtlasWriteCrypto.open(pending.encrypted, phrase: phrase)
-        try AtlasMobileInboxTransport.send(pending, scopedFolder: cloud)
-        try AtlasMobileInboxTransport.send(pending, scopedFolder: cloud)
+        let draftSource = AtlasSyncSource(bookmark: Data([1]), filename: "Atlas-Perso.atlasenc", folder: true)
+        let explicitOptIn = draftSource.writeBinding(for: dataset)
+        var restored: AtlasSyncSource?
+        do {
+            try draftSource.withAuthorizedRoot(resolve: { _ in (cloud, true) },
+                start: { _ in false }, stop: { _ in fatalError("Denied scope stopped") },
+                persist: { _ in fatalError("Denied scope was renewed") },
+                read: { try AtlasMobileInboxTransport.send(pending, scopedFolder: $0) })
+            fatalError("Inbox allowed without scope")
+        } catch AtlasSyncError.access {}
+        let afterDenial = try await queue.pending(datasetId: dataset)
+        precondition(afterDenial == [pending])
+        precondition(!FileManager.default.fileExists(atPath: cloud.appendingPathComponent("Atlas-Entrantes").path))
+        try draftSource.withAuthorizedRoot(resolve: { _ in (cloud, true) },
+            start: { $0 == cloud }, stop: { _ in }, reissue: { _ in Data([2]) },
+            persist: { source in
+                precondition(source.writeBinding(for: dataset) == explicitOptIn)
+                precondition(source.writeBinding(for: foreign) != explicitOptIn)
+                restored = source
+            },
+            read: { try AtlasMobileInboxTransport.send(pending, scopedFolder: $0) })
+        let renewed = restored!
+        let unrelated = AtlasSyncSource(bookmark: renewed.bookmark, filename: renewed.filename, folder: true)
+        precondition(unrelated.writeBinding(for: dataset) != explicitOptIn)
+        try renewed.withAuthorizedRoot(resolve: { _ in (cloud, false) }, start: { $0 == cloud },
+            stop: { _ in }, persist: { _ in fatalError("Fresh bookmark needlessly renewed") },
+            read: { try AtlasMobileInboxTransport.send(pending, scopedFolder: $0) })
+        let afterRenewal = try await queue.pending(datasetId: dataset)
+        precondition(afterRenewal == [pending], "Publication cannot acknowledge a local queued mutation")
         let dest = cloud.appendingPathComponent("Atlas-Entrantes").appendingPathComponent(operation + ".atlasop")
         let bytes = try Data(contentsOf: dest)
         precondition(bytes == pending.encrypted)
@@ -57,6 +84,6 @@ import Foundation
         let remaining = try await reconstructed.count(datasetId: dataset)
         precondition(accepted.resolved == [operation] && remaining == 0)
         precondition(FileManager.default.fileExists(atPath: dest.path), "iPhone may not delete published payload")
-        print("Draft integration verified: coordinated no-replacement write, authentic matching receipt only, persistent unresolved conflict; no cloud touched.")
+        print("Draft integration verified: coordinated no-replacement write, authentic matching receipt only, persistent unresolved conflict; denied scope and bookmark renewal preserve queued bytes, no cloud touched.")
     }
 }
