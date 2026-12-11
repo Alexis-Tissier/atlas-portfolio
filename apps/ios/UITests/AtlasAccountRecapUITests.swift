@@ -2,8 +2,7 @@ import XCTest
 
 extension XCUIApplication {
     func atlasTab(_ id: String, _ label: String) -> XCUIElement {
-        let custom = buttons["atlasTab-" + id]
-        return custom.exists ? custom : tabBars.buttons[label]
+        tabBars.buttons[label]
     }
 }
 
@@ -39,7 +38,7 @@ final class AtlasAccountRecapUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "312")).firstMatch.exists)
     }
 
-    func testTabBarRoutingWithCompactSelection() {
+    func testTabBarRoutingAndStockSelection() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--atlas-account-recap-test"]
@@ -57,9 +56,8 @@ final class AtlasAccountRecapUITests: XCTestCase {
         }
         app.atlasTab("home","Accueil").tap()
         XCTAssertTrue(app.staticTexts["Mes comptes"].firstMatch.exists)
-        if app.buttons["atlasTab-home"].exists {
-            XCTAssertTrue(app.buttons["atlasTab-home"].isSelected)
-            XCTAssertFalse(app.buttons["atlasTab-transactions"].isSelected)
-        }
+        XCTAssertTrue(app.tabBars.buttons["Accueil"].isSelected)
+        XCTAssertFalse(app.tabBars.buttons["Transactions"].isSelected)
+        XCTAssertFalse(app.buttons["atlasTab-home"].exists)
     }
 }
