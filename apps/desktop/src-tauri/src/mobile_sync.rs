@@ -354,7 +354,11 @@ mod platform {
             let entry=entry.unwrap();
             std::fs::copy(entry.path(),incoming.join(entry.file_name())).unwrap();
         }
-        let large=launch(&exe,&path,&prefs,"pull",Some(json!({"cursor":null}))).unwrap();
+        let settled=launch(&exe,&path,&prefs,"pull",Some(json!({"cursor":null}))).unwrap();
+        assert_eq!(settled["packets"],json!([]));
+        assert!(settled["cursor"].is_string());
+        let next=settled["cursor"].clone();
+        let large=launch(&exe,&path,&prefs,"pull",Some(json!({"cursor":next}))).unwrap();
         let mut packets=large["packets"].as_array().unwrap().iter().cloned()
             .map(|r|serde_json::from_value::<Envelope>(r).unwrap()).collect::<Vec<_>>();
         assert!(packets.len()>2);
@@ -369,7 +373,7 @@ mod platform {
         let payload:String=db.query_row("SELECT payload FROM budget_state WHERE id=1",[],|row|row.get(0)).unwrap();
         assert!(!payload.contains("Import volumineux fictif"));
         drop(db);
-        let retried=launch(&exe,&path,&prefs,"pull",Some(json!({"cursor":null}))).unwrap();
+        let retried=launch(&exe,&path,&prefs,"pull",Some(json!({"cursor":next}))).unwrap();
         assert_eq!(retried["packets"].as_array().unwrap().len(),1);
         let commit:Envelope=serde_json::from_value(retried["packets"][0].clone()).unwrap();
         let mut db=Connection::open(&path).unwrap();
