@@ -22,7 +22,17 @@ struct AtlasRoot: View {
     @State private var localJournal = AtlasPendingQueue.TransactionPage()
     @State private var localJournalGeneration = UUID()
 
+    #if DEBUG && targetEnvironment(simulator)
+    private var localJournalTest: Bool { ProcessInfo.processInfo.arguments.contains("--atlas-local-journal-test") }
+    private func localJournalTestQueue() -> AtlasPendingQueue {
+        AtlasPendingQueue(root: FileManager.default.temporaryDirectory.appendingPathComponent("SyntheticAtlasLocalJournal"))
+    }
+    #endif
+
     private var localJournalCapability: AtlasMobileWriteCapability? {
+        #if DEBUG && targetEnvironment(simulator)
+        if localJournalTest { return vaultReady ? AtlasSyntheticPair.capability : nil }
+        #endif
         guard !demo && vaultReady && !sessionPhrase.isEmpty,
               let cap = snapshot.extras?.mobileSync, cap.valid else { return nil }
         return cap
@@ -30,8 +40,10 @@ struct AtlasRoot: View {
     private var visibleLocalJournal: AtlasPendingQueue.TransactionPage {
         guard let cap = localJournalCapability, cap.datasetId == localJournalDataset else { return .init() }
         var result = localJournal
+        let canonicalIDs = Set((snapshot.extras?.trades ?? []).map(\.id))
         let live = Dictionary(grouping: cap.receipts, by: \.operationId)
         result.rows = result.rows.compactMap { row -> AtlasLocalTransaction? in
+            guard !canonicalIDs.contains("mobile-" + row.id) else { return nil }
             guard let receipt = live[row.id]?.filter({ row.deviceId == nil || $0.deviceId == row.deviceId }).max(by: { $0.revision < $1.revision }) else { return row }
             if receipt.receipt.state == .applied { return nil }
             var value = row
@@ -39,6 +51,19 @@ struct AtlasRoot: View {
             return value
         }
         return result
+    }
+
+    @MainActor private func showQueuedTransaction(_ item: AtlasPendingQueue.Pending, intent: AtlasWriteIntent, dataset: String, phrase: String) {
+        if localJournalCapability?.datasetId == dataset, sessionPhrase == phrase, let row = AtlasLocalTransaction(id: item.operationId, deviceId: item.deviceId, mutation: intent) {
+            localJournalGeneration = UUID()
+            if localJournalDataset != dataset { localJournalDataset = dataset; localJournal = .init() }
+            localJournal.rows.insert(row, at: 0)
+            if localJournal.rows.count > 24 {
+                localJournal.rows = Array(localJournal.rows.prefix(24))
+                localJournal.limited = true
+            }
+        }
+
     }
 
     @MainActor private func loadLocalJournal() async {
@@ -51,7 +76,13 @@ struct AtlasRoot: View {
             localJournalDataset = capability.datasetId; localJournal = .init()
         }
         let phrase = sessionPhrase
-        guard let queue = try? AtlasPendingQueue.appLocal(),
+        let queue: AtlasPendingQueue?
+        #if DEBUG && targetEnvironment(simulator)
+        queue = localJournalTest ? localJournalTestQueue() : try? AtlasPendingQueue.appLocal()
+        #else
+        queue = try? AtlasPendingQueue.appLocal()
+        #endif
+        guard let queue,
               let page = try? await queue.recentTransactions(authenticated: capability, phrase: phrase),
               !Task.isCancelled, generation == localJournalGeneration,
               localJournalCapability?.datasetId == capability.datasetId, sessionPhrase == phrase else { return }
@@ -81,7 +112,7 @@ struct AtlasRoot: View {
 
     private var pairedCapability: AtlasMobileWriteCapability? {
         #if DEBUG && targetEnvironment(simulator)
-        if ProcessInfo.processInfo.arguments.contains("--atlas-paired-forms-test") {
+        if localJournalTest || ProcessInfo.processInfo.arguments.contains("--atlas-paired-forms-test") {
             return AtlasSyntheticPair.capability
         }
         #endif
@@ -141,6 +172,14 @@ struct AtlasRoot: View {
             return { _ in }
         }
         #if targetEnvironment(simulator)
+        if localJournalTest {
+            return { intent in
+                guard let dataset = AtlasSyntheticPair.capability?.datasetId else { throw AtlasQueueError.invalidEnvelope }
+                let item = try await localJournalTestQueue().enqueue(intent, datasetId: dataset,
+                    operationId: UUID().uuidString.lowercased(), phrase: sessionPhrase)
+                showQueuedTransaction(item, intent: intent, dataset: dataset, phrase: sessionPhrase)
+            }
+        }
         if ProcessInfo.processInfo.arguments.contains("--atlas-paired-forms-test") {
             return { _ in }
         }
@@ -373,7 +412,7 @@ struct AtlasRoot: View {
         }
         .task(id: phase) {
             #if DEBUG && targetEnvironment(simulator)
-            if ProcessInfo.processInfo.arguments.contains("--atlas-paired-forms-test") { return }
+            if localJournalTest || ProcessInfo.processInfo.arguments.contains("--atlas-paired-forms-test") { return }
             #endif
             guard phase == .active else { return }
             followSource = await AtlasFileSync.shared.source()
@@ -444,6 +483,12 @@ struct AtlasRoot: View {
 
     private func loadVaultStatus() {
         #if DEBUG && targetEnvironment(simulator)
+        if localJournalTest {
+            if ProcessInfo.processInfo.arguments.contains("--atlas-local-journal-reset") {
+                try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent("SyntheticAtlasLocalJournal"))
+            }
+            snapshot = .demo; demo = true; sessionPhrase = "Synthetic fixture phrase for Atlas local journal"; vaultReady = true; return
+        }
         if ProcessInfo.processInfo.arguments.contains("--atlas-paired-forms-test") {
             snapshot = .demo; demo = true; vaultReady = true; return
         }
@@ -742,17 +787,7 @@ struct AtlasRoot: View {
         }
         let uuids=packets.map{_ in UUID().uuidString.lowercased()}
         let saved=try await queue.enqueueGroup(packets,datasetId:pair.1.datasetId,ids:uuids,phrase:phrase)
-        if localJournalCapability?.datasetId == pair.1.datasetId, sessionPhrase == phrase, let item = saved.first,
-           let row = AtlasLocalTransaction(id: item.operationId, deviceId: item.deviceId, mutation: intent) {
-            localJournalGeneration = UUID()
-            if localJournalDataset != pair.1.datasetId { localJournalDataset = pair.1.datasetId; localJournal = .init() }
-            localJournal.rows.insert(row, at: 0)
-            if localJournal.rows.count > 24 {
-                localJournal.rows = Array(localJournal.rows.prefix(24))
-                localJournal.limited = true
-            }
-        }
-
+        if let item = saved.first { showQueuedTransaction(item, intent: intent, dataset: pair.1.datasetId, phrase: phrase) }
         // The form success means persisted on this iPhone, never received or applied on the PC.
         if writePair?.2==pair.2 && writeBinding==pair.2 {writePendingCount+=saved.count}
         Task {
