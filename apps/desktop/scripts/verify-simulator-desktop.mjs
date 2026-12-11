@@ -112,10 +112,16 @@ try {
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+2),"No horizontal viewport overflow");
   const pane = await page.locator(".app-shell > .main").boundingBox();
   const view = await forecast.boundingBox();
-  assert.ok(view.x>pane.x && view.x+view.width<=pane.x+pane.width+2,"Forecast stays in the Atlas content pane");
+  const cards = await forecast.locator(".fc-summary").boundingBox();
+  assert.ok(view.x>=pane.x-1 && view.x+view.width<=pane.x+pane.width+2,"Forecast stays in the Atlas content pane");
+  assert.ok(cards.x>=view.x+12 && cards.x+cards.width<=view.x+view.width-12,"Same left and right inset as native Atlas pages");
+  assert.ok(await forecast.locator(".fc-grid").evaluate(el=>el.scrollWidth<=el.clientWidth+2),"No clipped forecast grid at 1100px");
   await page.setViewportSize({width:1440,height:900});
   await page.getByRole("button",{name:"Capital",exact:true}).click();
   await page.getByRole("button",{name:"Projection",exact:true}).click();
+  await page.getByRole("button",{name:"Mode sombre",exact:true}).click();
+  assert.ok(await page.locator(".app-shell.dark .fc-page canvas").isVisible());
+  await page.getByRole("button",{name:"Mode clair",exact:true}).click();
   if (process.env.ATLAS_FORECAST_SCREENSHOT) {
     await page.locator(".app-shell > .main").evaluate(el=>el.scrollTop=0);
     await page.screenshot({path:process.env.ATLAS_FORECAST_SCREENSHOT});
