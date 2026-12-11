@@ -248,6 +248,17 @@ struct AtlasMobileSecurity: Codable, Equatable, Identifiable {
     let ticker: String
 }
 
+struct AtlasTransactionBatch: Codable, Equatable {
+    let rows: [[String: AtlasRecordValue]]
+    var valid: Bool {
+        guard (1...100).contains(rows.count), let payload = try? JSONEncoder().encode(self), payload.count <= 58_000 else { return false }
+        let keys = Set(["date","transaction_type","account_id","from_account_id","to_account_id","security_id","quantity","price","amount","fees","note"])
+        return rows.allSatisfy{row in
+            Set(row.keys).isSubset(of: keys) && row["date"]?.text != nil && row["transaction_type"]?.text != nil
+        }
+    }
+}
+
 enum AtlasWriteIntent: Codable, Equatable {
     case account(AtlasNewAccount)
     case cash(AtlasNewCash)
@@ -260,6 +271,7 @@ enum AtlasWriteIntent: Codable, Equatable {
     case recordDelete(AtlasRecordDelete)
     case assetCreate([String: AtlasRecordValue])
     case securityCreate([String: AtlasRecordValue])
+    case transactionImport(AtlasTransactionBatch)
 
     enum Key: CodingKey { case type, payload }
 
@@ -275,6 +287,7 @@ enum AtlasWriteIntent: Codable, Equatable {
             let raw = try c.decode(AtlasRecordPatch.self, forKey: .payload)
             if raw.collection == "budget" && raw.id != "budget-settings-v1" { self = .budgetPatch(try c.decode(AtlasBudgetPatch.self, forKey: .payload)) }
             else { self = .recordPatch(raw) }
+        case "import_transactions": self = .transactionImport(try c.decode(AtlasTransactionBatch.self, forKey: .payload))
         case "create_security": self = .securityCreate(try c.decode([String: AtlasRecordValue].self, forKey: .payload))
         case "create_asset": self = .assetCreate(try c.decode([String: AtlasRecordValue].self, forKey: .payload))
         case "replace_record": self = .recordReplace(try c.decode(AtlasRecordReplace.self, forKey: .payload))
@@ -303,6 +316,7 @@ enum AtlasWriteIntent: Codable, Equatable {
         case .recordReplace(let value): try write("replace_record", value)
         case .recordDelete(let value): try write("delete_record", value)
         case .assetCreate(let value): try write("create_asset", value)
+        case .transactionImport(let value): try write("import_transactions", value)
         case .securityCreate(let value): try write("create_security", value)
         }
     }
