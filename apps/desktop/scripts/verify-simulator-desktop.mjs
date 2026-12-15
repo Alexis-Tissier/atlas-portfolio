@@ -12,7 +12,7 @@ try {
     if (await fetch("http://127.0.0.1:1420/").then(r => r.ok, () => false)) break;
     await sleep(200);
   }
-  browser = await playwright.chromium.launch({ headless: true });
+  browser = await playwright.chromium.launch({ headless: true, executablePath: process.env.ATLAS_CHROME_PATH, args: process.env.ATLAS_CHROME_PATH ? ["--no-sandbox", "--disable-dev-shm-usage"] : [] });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const external = [];
   const pageErrors = [];
@@ -54,6 +54,16 @@ try {
   const nav = page.getByRole("button",{name:"Prévisionnel",exact:true});
   try {
     await page.locator(".app-shell").waitFor({ timeout: 12_000 });
+    await page.locator(".app-shell.atlas-design").waitFor();
+    await page.getByText("Véhicule fictif", { exact: true }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Comparer : actuel" }).count(), 0, "Demo switch never appears in production");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth+2), "Home fits a full desktop");
+    await page.setViewportSize({width:1100,height:740});
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth+2), "Home fits the minimum app width");
+    await page.setViewportSize({width:1440,height:900});
+    await page.getByRole("button",{name:"Mode sombre",exact:true}).click();
+    assert.ok(await page.locator(".app-shell.atlas-design.dark").isVisible());
+    await page.getByRole("button",{name:"Mode clair",exact:true}).click();
     await nav.click({ timeout: 5_000 });
   } catch (e) {
     console.error("Atlas boot failed:", pageErrors);

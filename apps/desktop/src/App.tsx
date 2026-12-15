@@ -5,6 +5,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import "./App.css";
 import "./Signature.css";
+import "./AtlasDesign.css";
 import {favoritesKey,collapsedKey,sanitizeFavorites,moveFavorite,toggleFavorite} from "./core/navigationPreferences";
 import BudgetPage from "./BudgetPage";
 import PersonalAssetsCard from "./PersonalAssetsCard";
@@ -252,7 +253,26 @@ type RecommendationPlan = {
   concentrationMessage: string;
 };
 
+const designGlyphs: Record<string, string> = {
+  brand: "m3 8 9-5 9 5-9 5-9-5Zm0 4 9 5 9-5M3 16l9 5 9-5",
+  Portefeuille: "M3 11 12 3l9 8M5 10v10h14V10M10 20v-6h4v6",
+  Positions: "M11 3a9 9 0 1 0 10 10h-10V3Zm3 0v7h7a8 8 0 0 0-7-7Z",
+  Transactions: "M3 8h17m-4-4 4 4-4 4M21 16H4m4-4-4 4 4 4",
+  Performance: "M3 4v16h18M6 15l4-4 4 3 6-7m-5 0h5v5",
+  Budget: "M3 7a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v12H5a2 2 0 0 1-2-2V7Zm17 4h-5a2 2 0 0 0 0 4h5",
+  accounts: "M4 5h16v14H4zM4 10h16m-12 5h3",
+  savings: "m6 18 12-12M6 8a2 2 0 1 0 4 0 2 2 0 0 0-4 0Zm8 8a2 2 0 1 0 4 0 2 2 0 0 0-4 0Z",
+  Prévisionnel: "M3 19h18M5 15l5-5 4 3 6-8M16 5h4v4",
+};
+function DesignIcon({ name }: { name: string }) {
+  const resolved = ["pea", "cto", "assurance_vie", "crypto", "pee"].includes(name) ? "Performance"
+    : ["livret_a", "livret", "ldds", "savings"].includes(name) ? "savings" : name;
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={designGlyphs[resolved] ?? designGlyphs.accounts} /></svg>;
+}
+
 function App() {
+  const [classicPreview, setClassicPreview] = useState(false);
+  const designPreview = import.meta.env.MODE === "design-preview";
   const [currentPage, setCurrentPage] = useState("Portefeuille");
   const [favorites,setFavorites]=useState<string[]>(()=>{
     try{return sanitizeFavorites(JSON.parse(window.localStorage.getItem(favoritesKey)??"null"),nav);}
@@ -268,7 +288,7 @@ function App() {
   function navigationRow(item:string,favorite:boolean){
     const active=item===currentPage,index=favorites.indexOf(item);
     return <div key={item} className={"signature-nav-row"+(active?" is-active":"")}>
-      <button type="button" className={active?"nav-link active":"nav-link"} aria-current={active?"page":undefined} onClick={()=>setCurrentPage(item)}>{item}</button>
+      <button type="button" className={active?"nav-link active":"nav-link"} aria-current={active?"page":undefined} onClick={()=>setCurrentPage(item)}>{!classicPreview && <DesignIcon name={item} />}<span>{item}</span></button>
       {editingNavigation&&<div className="signature-nav-controls">
         {favorite&&<><button type="button" title="Monter" aria-label={"Monter "+item} disabled={index===0} onClick={()=>setFavorites(prev=>moveFavorite(prev,item,-1))}>↑</button><button type="button" title="Descendre" aria-label={"Descendre "+item} disabled={index===favorites.length-1} onClick={()=>setFavorites(prev=>moveFavorite(prev,item,1))}>↓</button></>}
         <button type="button" className={favorite?"is-favorite":""} aria-pressed={favorite} title={favorite?"Retirer des favoris":"Ajouter aux favoris"} aria-label={(favorite?"Retirer des favoris : ":"Ajouter aux favoris : ")+item} onClick={()=>setFavorites(prev=>toggleFavorite(prev,item))}>{favorite?"★":"☆"}</button>
@@ -747,9 +767,9 @@ function App() {
   const topbarPrimaryResult =
     topbarSelectedAsset ?? topbarSearchResults[0] ?? null;
   return (
-    <div className={isDarkMode ? "app-shell dark" : "app-shell"}>
+    <div className={`app-shell${isDarkMode ? " dark" : ""}${classicPreview ? "" : " atlas-design"}`}>
       <aside className="sidebar">
-        <div className="signature-brand"><strong>Atlas.</strong><small>PORTFOLIO</small></div>
+        <div className="signature-brand">{!classicPreview && <span className="design-logo"><DesignIcon name="brand" /></span>}<div><strong>{classicPreview ? "Atlas." : "Atlas"}</strong><small>PORTFOLIO</small></div></div>
         <div className="signature-nav-heading">
           <span className="signature-nav-label">FAVORIS</span>
           <button type="button" className="signature-nav-edit" aria-pressed={editingNavigation} onClick={()=>setEditingNavigation(v=>!v)}>{editingNavigation?"Terminer":"Modifier"}</button>
@@ -770,8 +790,8 @@ function App() {
         <div className="local-data">
           <span className={dashboardData ? "green-dot" : "warning-dot"} />
           <div>
-            <strong>{dashboardData ? "Portefeuille local" : "Portefeuille local"}</strong>
-            <p>{dashboardData ? "Données à jour" : "Données de démonstration"}</p>
+            <strong>{designPreview ? "Aperçu de design" : "Portefeuille local"}</strong>
+            <p>{designPreview ? "Données fictives · hors ligne" : dashboardData ? "Données locales" : "Données de démonstration"}</p>
           </div>
         </div>
       </aside>
@@ -783,6 +803,7 @@ function App() {
           </div>
 
           <div className="top-right">
+            {designPreview && <button className="design-compare" type="button" aria-pressed={classicPreview} onClick={() => setClassicPreview(v => !v)}>{classicPreview ? "Nouveau design" : "Comparer : actuel"}</button>}
                         <form className="topbar-search market-search" onSubmit={handleTopbarSearch} ref={topbarSearchRef}>
               <input
                 onChange={(event) => {
@@ -1608,7 +1629,7 @@ function DashboardPage({
   useEffect(() => { void reloadVehicles(); }, [reloadVehicles]);
 
   return (
-    <section className="page">
+    <section className="page design-home">
       <div className="title-block">
         <h1>Patrimoine</h1>
         <p>Vue d’ensemble de votre situation patrimoniale et de vos objectifs.</p>
@@ -1778,6 +1799,7 @@ function DashboardPage({
               {accounts.map((account) => (
                 <div className="account-line account-summary-line" key={account.id}>
                   <div>
+                    <span className={`design-account-icon design-account-${account.account_type}`} aria-hidden="true"><DesignIcon name={account.account_type} /></span>
                     <strong>{account.name}</strong>
                     <span>
                       {labelForAccountType(account.account_type)}

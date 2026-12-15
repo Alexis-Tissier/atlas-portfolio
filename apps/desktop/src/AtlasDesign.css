@@ -1,0 +1,96 @@
+/* Atlas desktop visual study. Native calculations and controls are unchanged. */
+.app-shell.atlas-design {
+  --sig-bg:#f1f3fc; --sig-panel:#fff; --sig-line:#e1e6f4; --sig-ink:#192342;
+  --sig-sub:#54617e; --sig-blue:#3c49be; --sig-soft:#eceeff;
+  --atlas-wall:radial-gradient(ellipse at 87% 2%,#dce2fa 0%,transparent 48%),linear-gradient(147deg,#f3f5fd 30%,#e9f4f9 100%);
+  --atlas-rail:#f8f9ff; --atlas-glass:rgba(255,255,255,.82);
+  --atlas-shadow:0 12px 30px -23px #26396d66,0 1px 2px #31497509;
+  background:var(--atlas-wall)!important; grid-template-columns:212px minmax(0,1fr)!important;
+}
+.app-shell.atlas-design.dark {
+  --sig-bg:#12182a; --sig-panel:#1d263d; --sig-line:#313b57; --sig-ink:#eef1ff;
+  --sig-sub:#aeb9d4; --sig-blue:#abb7ff; --sig-soft:#303d6b;
+  --atlas-wall:radial-gradient(ellipse at 85% 4%,#242e52 0%,transparent 53%),linear-gradient(135deg,#141b2e,#10192a);
+  --atlas-rail:#171f34; --atlas-glass:rgba(29,38,61,.96); --atlas-shadow:0 10px 24px -19px #030611;
+}
+.app-shell.atlas-design .main { background:transparent!important; }
+.app-shell.atlas-design .sidebar {
+  width:212px!important; padding:24px 14px 18px!important; background:var(--atlas-rail)!important;
+  border-right:1px solid var(--sig-line)!important; color:var(--sig-ink)!important;
+}
+.app-shell.atlas-design .signature-brand { display:flex; align-items:center; gap:11px; padding:4px 8px 36px; }
+.app-shell.atlas-design .signature-brand strong { color:var(--sig-ink); font:760 31px/1 var(--sig-data-font); letter-spacing:-1.45px; }
+.app-shell.atlas-design .signature-brand small { color:var(--sig-sub); margin-top:5px; letter-spacing:2.1px; }
+.design-logo { display:grid; place-items:center; border-radius:14px; width:45px; height:45px; color:#fff; background:linear-gradient(150deg,#6875ed,#3644c1); box-shadow:0 5px 13px #3445bd42,inset 0 1px #ffffff69; }
+.design-logo svg { width:27px; height:27px; }
+.app-shell.atlas-design .sidebar .nav { gap:3px!important; }
+.app-shell.atlas-design .sidebar .nav-link {
+  min-height:42px; display:flex; gap:10px; align-items:center; border:1px solid transparent!important; border-radius:14px!important;
+  color:var(--sig-sub)!important; font-weight:550!important; padding:9px 10px!important;
+}
+.app-shell.atlas-design .sidebar .nav-link svg { width:18px; height:18px; flex:none; }
+.app-shell.atlas-design .sidebar .nav-link:hover { background:var(--sig-soft)!important; color:var(--sig-ink)!important; }
+.app-shell.atlas-design .sidebar .nav-link.active { background:var(--sig-soft)!important; color:var(--sig-blue)!important; border:1px solid var(--sig-line)!important; box-shadow:inset 0 1px #ffffff6e!important; font-weight:700!important; }
+.app-shell.atlas-design .signature-nav-label,.app-shell.atlas-design .signature-nav-edit,.app-shell.atlas-design .signature-nav-disclosure,.app-shell.atlas-design .signature-nav-controls button,.app-shell.atlas-design .signature-nav-empty { color:var(--sig-sub); }
+.app-shell.atlas-design .signature-nav-edit:hover,.app-shell.atlas-design .signature-nav-controls button:hover,.app-shell.atlas-design .signature-nav-disclosure:hover { color:var(--sig-blue); }
+.app-shell.atlas-design .sidebar-divider { background:var(--sig-line)!important; }
+.app-shell.atlas-design .local-data { border-color:var(--sig-line); }
+.app-shell.atlas-design .local-data strong,.app-shell.atlas-design .local-data p { color:var(--sig-sub)!important; }
+.app-shell.atlas-design .topbar { background:var(--atlas-glass)!important; backdrop-filter:blur(16px); min-height:68px; }
+.app-shell.atlas-design .topbar-text-toggle,
+.app-shell .design-compare { padding:7px 11px!important; border:1px solid var(--sig-line)!important; border-radius:999px!important; background:var(--sig-panel)!important; color:var(--sig-sub)!important; font-size:12px!important; font-weight:650!important; white-space:nowrap; cursor:pointer; }
+.app-shell.atlas-design .title-block h1 { font:750 clamp(32px,3vw,46px)/1.07 var(--sig-data-font)!important; letter-spacing:-.052em!important; }
+.app-shell.atlas-design .title-block h1::before { content:none; }
+.app-shell.atlas-design .title-block { margin-bottom:22px; }
+.app-shell.atlas-design .design-home .title-block > p,.app-shell.atlas-design .design-home .account-summary-card:not(.personal-assets-card) .status-header .muted,.app-shell.atlas-design .design-home .allocation-card > p { display:none; }
+.app-shell.atlas-design .card { border-radius:22px!important; box-shadow:var(--atlas-shadow)!important; }
+.app-shell.atlas-design :is(.signature-summary,.signature-transaction-metrics,.performance-engine-grid) { border-radius:20px; overflow:hidden; }
+.app-shell.atlas-design :is(.signature-summary,.signature-transaction-metrics) .metric-card { box-shadow:none!important; border-radius:0!important; }
+.app-shell.atlas-design :is(.primary-action,.secondary-action,.select-button,.atlas-period-switch,.atlas-trade-controls > button) { border-radius:11px!important; }
+.app-shell.atlas-design .status-pill { border-radius:999px!important; }
+.app-shell.atlas-design :is(button,input,select,textarea):focus-visible { outline:2px solid var(--sig-blue); outline-offset:3px; }
+.app-shell.atlas-design .dashboard { grid-template-columns:minmax(0,1fr) minmax(276px,354px)!important; gap:20px; }
+.app-shell.atlas-design .dashboard :is(.left-col,.right-col) { gap:18px; }
+.app-shell.atlas-design .design-home .total-card {
+  position:relative; isolation:isolate; min-height:184px; align-items:center; padding:25px 27px!important;
+  border-color:#4b58aa!important; box-shadow:0 17px 30px -19px #263c9d!important;
+  background:radial-gradient(ellipse at 94% -10%,#6674cc 0,transparent 58%),linear-gradient(120deg,#171f46,#333f99)!important;
+}
+.app-shell.atlas-design .design-home .total-card::after {
+  content:""; position:absolute; inset:0; z-index:-1; border-radius:inherit; pointer-events:none;
+  background:radial-gradient(ellipse at 95% 115%,#96cfff42,transparent 58%);
+}
+.app-shell.atlas-design .total-card .big-number { color:#fff!important; font-size:clamp(33px,4vw,55px)!important; font-weight:740!important; }
+.app-shell.atlas-design .total-card :is(.label,.muted,.positive span) { color:#e0e6ff!important; }
+.app-shell.atlas-design .total-card .positive { color:#a2f5cd!important; }
+.app-shell.atlas-design .total-card .select-button { color:#fff!important; background:#ffffff19!important; border-color:#ffffff54!important; height:auto; min-height:36px; padding:6px 12px; }
+.app-shell.atlas-design .total-card .price-refresh-note { max-width:190px; }
+.app-shell.atlas-design .total-card .error-text { color:#ffd9e2!important; }
+.app-shell.atlas-design .design-home .right-col > .allocation-card { order:3; }
+.app-shell.atlas-design .design-home .account-summary-card:not(.personal-assets-card) .accounts-list { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.app-shell.atlas-design .design-home .account-summary-card:not(.personal-assets-card) .account-summary-line {
+  display:block; min-width:0; border:1px solid var(--sig-line)!important; border-radius:15px; padding:10px;
+  min-height:100px; background:var(--sig-panel);
+}
+.app-shell.atlas-design .design-home .account-summary-card:not(.personal-assets-card) .account-summary-line strong { margin-top:6px; overflow-wrap:anywhere; color:var(--sig-ink)!important; }
+.app-shell.atlas-design .design-home .account-summary-line p { margin-top:5px; color:var(--sig-ink)!important; font-size:14px; white-space:nowrap; }
+.design-account-icon { display:none!important; }
+.app-shell.atlas-design .account-summary-line .design-account-icon {
+  display:grid!important; place-items:center; width:28px; height:28px; margin:0; border-radius:9px;
+  background:var(--sig-soft); color:var(--sig-blue);
+}
+.app-shell.atlas-design .design-account-icon svg { width:17px; height:17px; }
+.app-shell.atlas-design:not(.dark) .design-account-livret_a { background:#e5f4ed; color:#197756; }
+.app-shell.atlas-design .chart-period-tabs { justify-content:flex-end; flex-wrap:wrap; }
+.app-shell.atlas-design .design-home .allocation-row { margin-top:14px; }
+.app-shell.atlas-design .design-home .positions-card { overflow-x:auto; }
+@media(max-width:1180px){
+  .app-shell.atlas-design .page { padding-inline:24px!important; }
+  .app-shell.atlas-design .design-home .total-card { flex-wrap:wrap; gap:14px; }
+  .app-shell.atlas-design .design-home .allocation-row { grid-template-columns:84px 1fr; gap:10px; }
+  .app-shell.atlas-design .design-home .donut { width:82px; height:82px; }
+  .app-shell.atlas-design .design-home .donut::after { inset:19px; }
+}
+@media(max-width:1000px){
+  .app-shell.atlas-design .dashboard { grid-template-columns:minmax(0,1fr)!important; }
+}
