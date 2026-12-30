@@ -5,16 +5,16 @@
 .atlas-diversification-header p{margin:0;font-size:13px}
 .atlas-scope-label{display:grid;gap:6px;min-width:160px;font-size:12px;color:#8090a4}
 .atlas-diversification select{border:1px solid #d5deea;background:var(--atlas-chart-surface);color:inherit;padding:9px 10px;border-radius:10px;max-width:100%;font-size:12px}
-.atlas-diversification-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+.atlas-diversification-columns{display:grid;grid-template-columns:minmax(0,1fr);gap:22px}
 .atlas-exposure-panel{border:1px solid #8494ad27;border-radius:17px;padding:20px;min-width:0}
 .atlas-exposure-panel h3{font-size:15px}
 .atlas-exposure-main{display:grid;justify-items:center;gap:18px}
-.atlas-equity-donut{width:min(220px,70%);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;margin:14px auto}
+.atlas-equity-donut{width:min(280px,100%);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;margin:14px auto}
 .atlas-equity-donut>div{width:69%;aspect-ratio:1;border-radius:50%;background:var(--atlas-chart-surface);display:grid;align-content:center;justify-items:center}
 .atlas-equity-donut b{font-size:32px;font-weight:650;line-height:1.1}
 .atlas-equity-donut span{color:#8190a4;font-size:12px}
-.atlas-exposure-list{width:100%;display:grid;gap:0;max-height:300px;overflow:auto}
-.atlas-exposure-row{display:grid;grid-template-columns:9px minmax(0,1fr) auto minmax(42px,auto);align-items:center;gap:8px;font-size:12px;min-height:31px;border-bottom:1px solid #8494ad20}
+.atlas-exposure-list{width:100%;display:grid;gap:0;max-height:none;overflow:visible}
+.atlas-exposure-row{display:grid;grid-template-columns:9px minmax(0,1fr) auto minmax(42px,auto);align-items:center;gap:8px;font-size:12px;min-height:36px;border-bottom:1px solid #8494ad20}
 .atlas-exposure-row:last-child{border-bottom:0}
 .atlas-exposure-row b,.atlas-exposure-row small{font-variant-numeric:tabular-nums;text-align:right}
 .atlas-exposure-row small{color:#8090a4}
@@ -23,7 +23,7 @@
 .atlas-geo-kpis div{display:grid;gap:3px;flex:1}
 .atlas-geo-kpis span{font-size:11px;color:#8190a4}
 .atlas-geo-kpis b{font-size:25px;font-weight:650}
-.atlas-world-map{display:block;width:100%;height:auto;margin:15px 0 4px;overflow:visible}
+.atlas-world-map{display:block;width:100%;height:auto;margin:22px 0 8px;overflow:visible}
 .atlas-world-map path{stroke:var(--atlas-chart-surface);stroke-width:.7;vector-effect:non-scaling-stroke;stroke-linejoin:round;transition:opacity .15s}
 .atlas-world-map path:hover{opacity:.7;stroke:#2563eb;stroke-width:1.2}
 .atlas-map-legend{display:flex;gap:10px;flex-wrap:wrap;font-size:10px;color:#8190a4;margin-bottom:12px}
@@ -38,3 +38,17 @@
 .atlas-import-profile{display:grid;gap:8px;margin:12px 0;font-size:12px}
 @media(max-width:1050px){.atlas-diversification-columns{grid-template-columns:1fr}}
 @media(max-width:600px){.atlas-diversification-header{display:grid}.atlas-exposure-editor>div{grid-template-columns:1fr}.atlas-exposure-panel{padding:14px}.atlas-exposure-row{grid-template-columns:9px 1fr auto}.atlas-exposure-row small{display:none}}
+
+/* The map is the main visual, followed by a compact, complete country ranking. */
+.atlas-geo-panel {padding:24px}
+.atlas-geo-panel .atlas-geo-kpis {gap:32px;margin-top:16px}
+.atlas-geo-kpis div{flex:0 1 200px}
+.atlas-geo-kpis b{font-size:30px}
+.atlas-country-ranking{margin-top:16px}
+.atlas-country-ranking .atlas-exposure-list{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));column-gap:28px;align-items:start}
+.atlas-exposure-row > span:nth-child(2){overflow-wrap:anywhere}
+.atlas-country-ranking .atlas-exposure-row{border-bottom:1px solid #8494ad20}
+.atlas-sector-panel .atlas-exposure-main{grid-template-columns:minmax(200px,0.7fr) minmax(0,1.3fr);align-items:center;gap:32px}
+.atlas-sector-panel .atlas-exposure-list{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));column-gap:24px}
+.atlas-sector-panel .atlas-exposure-row{border-bottom:1px solid #8494ad20}
+@media(max-width:850px){.atlas-sector-panel .atlas-exposure-main{grid-template-columns:1fr;gap:12px}.atlas-geo-panel{padding:18px}}
