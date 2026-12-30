@@ -13,6 +13,8 @@ try {
   const errors=[];const outside=[];page.on("pageerror",e=>errors.push(e.message));
   await page.route("**/*",route=>{const u=new URL(route.request().url());if(/^https?:$/.test(u.protocol)&&u.hostname!=="127.0.0.1"){outside.push(u.origin);return route.abort()}return route.continue()});
   await page.addInitScript(()=>{
+    if (window !== window.top) return;
+    localStorage.setItem("appearance.navigationFavorites.v1", JSON.stringify(["Portefeuille", "Répartition"]));
     const accounts=[{id:"p",name:"Compte actions fictif",account_type:"pea",currency:"EUR",cash_balance:200,include_in_net_worth:true},{id:"c",name:"CTO fictif",account_type:"cto",currency:"EUR",cash_balance:0,include_in_net_worth:true}];
     const securities=[{id:"s1",name:"Amundi S&P 500",ticker:"PSP5.PA",isin:"FR0011871128",asset_class:"ETF",currency:"EUR",current_price:100},{id:"s2",name:"SPIE",ticker:"SPIE.PA",isin:"FR0012757854",asset_class:"Actions",currency:"EUR",current_price:100},{id:"s3",name:"ETF non documenté",ticker:"DUMMY",isin:"FR0000000000",asset_class:"ETF",currency:"EUR",current_price:100}];
     const positions=securities.map((s,i)=>({position_id:"pos"+i,account_id:i===2?"c":"p",security_id:s.id,account_name:accounts[i===2?1:0].name,security_name:s.name,ticker:s.ticker,asset_class:s.asset_class,quantity:1,average_price:100,current_price:100,value:100,cost:100,performance_amount:0,performance_percent:0,price_warning:null,price_source:null,price_date:null}));
@@ -20,7 +22,14 @@ try {
     window.atlasSmokeInvokes=[];let cb=0;window.__TAURI_INTERNALS__={transformCallback:()=>++cb,invoke:async cmd=>{window.atlasSmokeInvokes.push(cmd);if(cmd==="get_accounts")return accounts;if(cmd==="get_positions_page")return positions;if(cmd==="get_securities")return securities;if(cmd.includes("dashboard_data"))return dash;if(cmd.includes("plugin:event|listen"))return ++cb;return []}};window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}};
   });
   await page.goto("http://127.0.0.1:1421/");
-  await page.getByRole("button",{name:"Répartition",exact:true}).click();
+  try {
+    await page.locator(".app-shell.atlas-design").waitFor({timeout:15000});
+    await page.getByRole("button",{name:"Répartition",exact:true}).click({timeout:10000});
+  } catch (e) {
+    console.error("Atlas boot failed:", errors);
+    console.error("Visible page:", (await page.locator("body").innerText()).slice(0,2000));
+    throw e;
+  }
   const panel=page.locator(".atlas-diversification");
   await panel.waitFor();await panel.scrollIntoViewIfNeeded();
   await panel.getByLabel("Périmètre").selectOption("pea");
