@@ -1,0 +1,8 @@
+# Atlas Windows — diversification (0.1.27)
+Open **Répartition → Diversification**. Select all accounts, all PEAs, or an account. The two charts use the same denominator: positive equity and ETF/fund holdings, excluding cash, cryptocurrency, and other asset classes. An ETF is valued once and its value is distributed among its index exposures. The country view reports issuer/index country, not exchange, currency, fund domicile, or revenue distribution.
+
+The bundled catalog recognizes four Amundi PEA equity ETFs by exact ISIN (ticker only when no ISIN is supplied). Source and date are available per ETF; grouped residuals are shown explicitly. Synthetic funds use the index rather than the substitute basket. The catalog is a dated snapshot, not an automatically refreshed feed; weights recalculate automatically every time positions change.
+
+Direct share sector and country may be overridden locally. Existing sector preferences are translated into the common industry taxonomy and left intact. Unknown funds remain unclassified; they are not silently allocated to the country of their listing or issuer. To add or refresh an ETF, import a JSON array with the same schema as `apps/desktop/src/core/etfExposureCatalog.json` (ISIN, ticker aliases, name, ISO date, HTTPS source, sector weights, ISO alpha-2 country weights). Weights are percentages; incomplete compositions preserve the residual. The newest dated profile wins. No personal holdings are transmitted or bundled. Data stays in the existing local app.
+
+Map: Natural Earth 1:110m admin 0 countries, public-domain vector data (https://www.naturalearthdata.com/). Country codes use ISO_A2_EH; small territories absent from this low-resolution illustration still appear in the numeric table if classified.
