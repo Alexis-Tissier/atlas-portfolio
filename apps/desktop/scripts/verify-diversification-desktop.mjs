@@ -36,6 +36,13 @@ try {
   assert.ok((await panel.locator(".atlas-geo-kpis").innerText()).includes("50,0"));
   assert.equal(await panel.locator(".atlas-world-map path").count()>100,true);
   assert.equal(await panel.locator(".atlas-equity-donut").count(),1);
+  const layout=await panel.evaluate(el=>{
+    const geo=el.querySelector(".atlas-geo-panel"), sector=el.querySelector(".atlas-sector-panel"), map=geo.querySelector(".atlas-world-map");
+    return {geo:geo.getBoundingClientRect().toJSON(),sector:sector.getBoundingClientRect().toJSON(),map:map.getBoundingClientRect().toJSON(),lists:[...el.querySelectorAll(".atlas-exposure-list")].map(x=>({client:x.clientHeight,scroll:x.scrollHeight,overflow:getComputedStyle(x).overflowY}))};
+  });
+  assert.ok(layout.geo.bottom<=layout.sector.top,"geography precedes sectors");
+  assert.ok(layout.map.width>=layout.geo.width*0.9,"map uses the full-width card");
+  assert.ok(layout.lists.every(x=>x.scroll<=x.client+1 && x.overflow==="visible"),"no internal scrolling");
   assert.ok((await panel.locator(".atlas-diversification-meta").innerText()).includes("100,0 %"));
   await panel.getByText("Corriger les secteurs et pays des actions",{exact:true}).click();
   await panel.getByLabel("Pays de SPIE").selectOption("DE");
@@ -43,13 +50,13 @@ try {
   await panel.getByLabel("Pays de SPIE").selectOption("auto");
   assert.ok((await panel.locator(".atlas-geo-kpis").innerText()).includes("France"));
   await panel.getByLabel("Secteur de SPIE").selectOption("Finance");
-  assert.ok((await panel.locator(".atlas-exposure-list").first().innerText()).includes("Finance"));
+  assert.ok((await panel.locator(".atlas-sector-panel .atlas-exposure-list").innerText()).includes("Finance"));
   await panel.getByLabel("Secteur de SPIE").selectOption("auto");
   await panel.getByText("Corriger les secteurs et pays des actions",{exact:true}).click();
   if(process.env.ATLAS_DIVERSIFICATION_SCREENSHOT)await panel.screenshot({path:process.env.ATLAS_DIVERSIFICATION_SCREENSHOT});
   await panel.getByLabel("Périmètre").selectOption("all");
   assert.ok((await panel.locator(".atlas-diversification-meta").innerText()).includes("50,0 %"));
-  assert.ok((await panel.locator(".atlas-exposure-list").last().innerText()).includes("Non renseigné"));
+  assert.ok((await panel.locator(".atlas-geo-panel .atlas-exposure-list").innerText()).includes("Non renseigné"));
   await page.getByRole("button",{name:"Masquer prix"}).click();
   assert.ok((await panel.locator(".atlas-diversification-meta").innerText()).includes("••••••"));
   await page.getByRole("button",{name:"Afficher prix"}).click();
