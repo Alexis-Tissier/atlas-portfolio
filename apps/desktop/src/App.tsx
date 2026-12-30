@@ -1049,6 +1049,7 @@ function App() {
                 allocationRows={allocationRowsWithSettings}
                 isPrivacyMode={isPrivacyMode}
                 positions={visiblePositionsPageRows}
+                securities={securities}
                 summary={summary}
               />
             </div>
@@ -3456,12 +3457,14 @@ function AllocationPage({
   allocationRows,
   isPrivacyMode,
   positions,
+  securities,
   summary,
 }: {
   accounts: DashboardData["accounts"];
   allocationRows: AllocationDisplayRow[];
   isPrivacyMode: boolean;
   positions: PositionPageRow[];
+  securities: DbSecurity[];
   summary: { total: number; performance_amount: number; performance_percent: number; start_date: string };
 }) {
   const totalValue = Math.max(summary.total, 0);
@@ -3545,6 +3548,8 @@ function AllocationPage({
         <SectorAllocationCard
           isPrivacyMode={isPrivacyMode}
           positions={positions}
+          securities={securities}
+          accounts={accounts}
         />
 
         <article className="card allocation-wide-card">
